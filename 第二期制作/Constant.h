@@ -15,9 +15,14 @@ const int BLACK = GetColor(0, 0, 0);
 constexpr float default_size = 10.0f;
 
 namespace PlayerTuning {
+    constexpr int HorizontalAnimation = 0;
+    constexpr int DiagonalAnimation = 1;
+    constexpr int VerticalAnimation = 2;
+    constexpr int IdleAnimation = 3;
+    constexpr int WalkAnimation = 4;
 
-    constexpr int SwingAttackTime = 180;
-    constexpr int SlamAttackTime = 120;
+    constexpr int SwingAttackTime = 300;
+    constexpr int SlamAttackTime = 300;
 }
 
 namespace EnemyTuning {

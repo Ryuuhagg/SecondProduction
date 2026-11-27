@@ -887,7 +887,7 @@ void Game::Update(SceneManager& manager) {
 
 		p.Update();
 		if (p.IsAttackTriggered()) {
-			e.AttackEnemies(p.GetAttackArea());
+			e.AttackEnemies(p.GetAttackData());
 		}
 		e.Update(p.GetPosition(), &p);
 		c.Update();

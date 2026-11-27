@@ -68,10 +68,11 @@ struct Angle {
 };
 
 enum class CharaState {
-	Jump,
 	Idle,
 	Walk,
-	Dash
+	Dash,
+    Attack,
+
 };
 
 //ã§í ä÷êî
