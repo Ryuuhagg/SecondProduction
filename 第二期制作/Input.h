@@ -17,6 +17,8 @@ enum class Action {
 	MoveLeft,
 	MoveRight,
 	Attack,
+	Skill1,
+	Skill2,
 };
 
 class Input {

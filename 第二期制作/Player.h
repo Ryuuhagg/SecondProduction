@@ -4,37 +4,23 @@
 #include"Job.h"
 #include"Weapon.h"
 #include"Constant.h"
+#include"Model.h"
 #include <deque>
 using namespace PlayerTuning;
 using namespace WeaponData;
-struct PartPose {
-	float angle = 0.0f;
-	float pitch = 0.0f;
-};
-
-struct PlayerPose {
-	PartPose leftArm;
-	PartPose rightArm;
-	PartPose leftLeg;
-	PartPose rightLeg;
-};
-
-struct SwordTrailPoint {
-	VECTOR grip;
-	VECTOR tip;
-};
 
 class Player : public Character {
+	//モデル管理
+	int m_model = 0;
+	int m_animeIndex = 0;
+	int m_currentAnimNo = 0;
+	int m_currentAttackAnimNo = 0;
 	// 状態を管理する変数
 	bool m_isMoving = false;
 	bool m_isDashing = false;
-	bool m_isNomalAttacking = false;
-	bool m_isSkill1 = false;
-	bool m_isSkill2 = false;
+	bool m_isAttacking = false;
 	// 攻撃用のタイマー
 	Timer m_attackTimer;
-	// アニメーションの時間
-	float m_animTime = 0;
 	// 各攻撃のクールタイム
 	Cooldown m_normalAttackCoolDown;
 	Cooldown m_skill1CoolDown;
@@ -42,7 +28,9 @@ class Player : public Character {
 
 	// 攻撃対象
 	Damageable* m_target = nullptr;
-	AttackData m_attackData;
+	AttackData m_normalAttackData;
+	AttackData m_skill1AttackData;
+	AttackData m_skill2AttackData;
 	VECTOR m_targetPos;
 
 	bool m_attackTriggered = false;
@@ -52,13 +40,11 @@ class Player : public Character {
 	///ヒロシが追加　レイヤー
 	int m_layer = 0;
 	
-	// 武器
-	Sword m_sword{ swordLength, swordHalfWidth };
-	// 武器の軌跡を描く用のやつ
-	deque<SwordTrailPoint> m_swordTrail;
 	CharaState m_state = CharaState::Idle;
 	Angle angle = { 0.0f, 0.3f };
 	Angle C_angle = { 0.0f, 0.3f };
+
+	void StartAttackAnimation(AttackAnimationType type);
 public:
 	Player();
 	~Player();
@@ -68,25 +54,13 @@ public:
 	void Draw() override;
 
 	void Move();
-	void NormalAttack();
-	void Skill1();
-	void Skill2();
+	void NormalAttack(const AttackData& data);
+	void Skill1(const AttackData& data);
+	void Skill2(const AttackData& data);
 
-	void DrawWeapon(VECTOR rightShoulderOffset, const PlayerPose& pose);
-	// 待機中のアニメーション（今は空）
-	void ApplyIdolAnimation(PlayerPose& pose);
-	// 歩きのアニメーション
-	void ApplyWalkAnimation(PlayerPose& pose);
-	// 攻撃のアニメーション
-	void ApplyAttackAnimation(PlayerPose& pose, AttackData& attack);
-	// 腕を横に振る
-	void ApplySwingAnimation(PlayerPose& pose);
-	// 腕を縦に振る
-	void ApplySlamAnimation(PlayerPose& pose);
-	// 四角を作る関数
-	void DrawBox(VECTOR center, float halfWidth, float halfDepth, float halfHeight, int bodyColor, float addAngle = 0.0f, float pitchAngle = 0.0f);
-	// 四角の角の部分を作る関数
-	void CreateDrawVertices(VECTOR center, VECTOR bottom[4], VECTOR top[4], float halfWidth, float halfDepth, float halfHeight, float addAngle = 0.0f, float pitchAngle = 0.0f);
+
+
+	void ChangeModel(const ModelData& data);
 	// 角度のやつ
 	VECTOR RotateXZ(VECTOR v);
 
@@ -94,6 +68,7 @@ public:
 	// 2026-06-02: 罠や投げ弾からPlayerへダメージを渡し、HUDで残りライフを見せるため追加。
 	int GetLayer()const;
 	void UpdateState();
+	void UpdateAnimation();
 
 	Angle getAngle() { return angle; }
 	VECTOR GetForward() const;
@@ -101,8 +76,8 @@ public:
 	bool IsAttackTriggered() const {
 		return m_attackTriggered;
 	}
-	const AttackData& GetAttackArea() const {
-		return m_attackData;
+	const AttackData& GetAttackData() const {
+		return m_normalAttackData;
 	}
 
 	void SetJob(JobType job);
