@@ -944,7 +944,6 @@ void Game::Update(SceneManager& manager) {
 		SetMouseDispFlag(FALSE);
 		Input::UpdateMouseDeltaFromCenter();
 
-<<<<<<< HEAD
 		if (waveBattle)
 		{
 			const bool wasAlive = p.IsAlive();
@@ -969,13 +968,8 @@ void Game::Update(SceneManager& manager) {
 		else
 		{
 			p.Update();
-			if (p.IsAttackTriggered()) e.AttackEnemies(p.GetAttackArea());
+			if (p.IsAttackTriggered()) e.AttackEnemies(p.GetAttackData());
 			e.Update(p.GetPosition(), &p);
-=======
-		p.Update();
-		if (p.IsAttackTriggered()) {
-			e.AttackEnemies(p.GetAttackData());
->>>>>>> develop
 		}
 		c.Update();
 		UpdateGameMap();
@@ -986,7 +980,6 @@ void Game::Update(SceneManager& manager) {
 		bool playerDamaged = false;
 		int playerLayer = GetMapLayerFromWorldY(p.GetPosition().y + BLOCK_SIZE * 0.5f);
 		UpdateGameObjects(p.GetPosition(), playerLayer, playerDamaged);
-		// 2026-06-12: ?GAI??G?e????????????X?V?????????B
 	//	UpdateGameEnemies(p.getVECTOR(), playerLayer, playerDamaged);
 		if (playerDamaged)
 		{

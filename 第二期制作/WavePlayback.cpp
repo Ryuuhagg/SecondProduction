@@ -154,7 +154,7 @@ void WavePlayback::ApplyPlayerAttack(const Player& player, Build& build)
 {
 	if (!player.IsAlive() || !player.IsAttackTriggered())
 		return;
-	const auto& attack = player.GetAttackArea();
+	const auto& attack = player.GetAttackData();
 	if (attack.power <= 0)
 		return;
 	for (auto& enemy : enemies)

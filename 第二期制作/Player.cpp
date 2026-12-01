@@ -30,7 +30,7 @@ void Player::Respawn(VECTOR startPosition, int layer) {
     pos = startPosition;
     m_layer = layer;
     m_hp = m_maxHp;
-    m_isNomalAttacking = false;
+    m_isAttacking = false;
     m_attackTriggered = false;
     m_attackTimer.Stop();
 }
