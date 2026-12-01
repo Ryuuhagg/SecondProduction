@@ -28,7 +28,9 @@ class Player : public Character {
 
 	// çUåÇëŒè€
 	Damageable* m_target = nullptr;
-	AttackData m_attackData;
+	AttackData m_normalAttackData;
+	AttackData m_skill1AttackData;
+	AttackData m_skill2AttackData;
 	VECTOR m_targetPos;
 
 	bool m_attackTriggered = false;
@@ -41,6 +43,8 @@ class Player : public Character {
 	CharaState m_state = CharaState::Idle;
 	Angle angle = { 0.0f, 0.3f };
 	Angle C_angle = { 0.0f, 0.3f };
+
+	void StartAttackAnimation(AttackAnimationType type);
 public:
 	Player();
 	~Player();
@@ -50,9 +54,11 @@ public:
 	void Draw() override;
 
 	void Move();
-	void NormalAttack();
-	void Skill1();
-	void Skill2();
+	void NormalAttack(const AttackData& data);
+	void Skill1(const AttackData& data);
+	void Skill2(const AttackData& data);
+
+
 
 	void ChangeModel(const ModelData& data);
 	// äpìxÇÃÇ‚Ç¬
@@ -71,7 +77,7 @@ public:
 		return m_attackTriggered;
 	}
 	const AttackData& GetAttackData() const {
-		return m_attackData;
+		return m_normalAttackData;
 	}
 
 	void SetJob(JobType job);

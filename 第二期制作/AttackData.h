@@ -16,6 +16,7 @@ enum class AttackAnimationType {
     Swing,      // ‰¡U‚è
     Slam,       // ’@‚«‚Â‚¯
     Thrust,     // “Ë‚«
+    Spin,       // ‰ñ“]
     Cast        // –‚–@
 };
 
@@ -47,3 +48,4 @@ void DrawAttackArea(const AttackData& attack);
 
 extern AttackData WarriorSwingAttackArea;
 extern AttackData WarriorSlamAttackArea;
+extern AttackData WarriorSpinAttackArea;

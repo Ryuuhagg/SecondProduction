@@ -26,7 +26,15 @@ void Player::Update() {
     
 
     if (Input::IsActionTrigger(Action::Attack)) {
-        NormalAttack();
+        NormalAttack(WarriorSwingAttackArea);
+    }
+
+    if (Input::IsActionTrigger(Action::Skill1)) {
+        Skill1(WarriorSlamAttackArea);
+    }
+
+    if (Input::IsActionTrigger(Action::Skill2)) {
+        Skill2(WarriorSpinAttackArea);
     }
 
     if(!m_isAttacking)
@@ -39,9 +47,6 @@ void Player::Update() {
     MV1SetRotationXYZ(m_model, VGet(0, angle.x + DX_PI_F, 0));
 
     SetGameLoadedLayer(m_layer);
-
-
-
 
     if (m_isAttacking && m_attackTimer.IsFinished()) {
         m_isAttacking = false;
@@ -58,6 +63,8 @@ void Player::Draw() {
     MV1DrawModel(m_model);
     SetLightEnable(oldLighting);
     SetUseLighting(TRUE);
+    if(m_isAttacking)
+        DrawAttackArea(m_normalAttackData);
 }
 
 void Player::Move() {
@@ -103,53 +110,58 @@ void Player::Move() {
 
 }
 
-void Player::NormalAttack() {
+void Player::NormalAttack(const AttackData& data) {
     if (!m_normalAttackCoolDown.IsReady()) {
         return;
     }
     m_attackTriggered = true;
 
-    m_attackData = WarriorSwingAttackArea;
+    m_normalAttackData = data;
 
-    m_attackData.position = pos;
-    m_attackData.forward = GetForward();
-    m_attackData.power += m_jobData.attackPower;
-    m_normalAttackCoolDown.SetInterval(m_attackData.coolDown);
+    m_normalAttackData.position = pos;
+    m_normalAttackData.forward = GetForward();
+    m_normalAttackData.power += m_jobData.attackPower;
+
+    m_normalAttackCoolDown.SetInterval(m_normalAttackData.coolDown);
     m_normalAttackCoolDown.Reset();
 
-    switch (m_attackData.animationType) {
-    case AttackAnimationType::Swing:
-        m_attackTimer.Start(SwingAttackTime);
-        m_currentAttackAnimNo = HorizontalAnimation;
-        break;
-    case AttackAnimationType::Slam:
-        m_attackTimer.Start(SlamAttackTime);
-        m_currentAttackAnimNo = VerticalAnimation;
-        break;
-    }
-    m_isAttacking = true;
+    StartAttackAnimation(data.animationType);
 }
 
-void Player::Skill1() {
+void Player::Skill1(const AttackData& data) {
     if (!m_skill1CoolDown.IsReady()) {
         return;
     }
     m_attackTriggered = true;
 
-    m_attackData = WarriorSwingAttackArea;
+    m_skill1AttackData = data;
 
-    m_attackData.position = pos;
-    m_attackData.forward = GetForward();
-    m_attackData.power += m_jobData.attackPower;
-    m_normalAttackCoolDown.SetInterval(m_attackData.coolDown);
-    m_normalAttackCoolDown.Reset();
+    m_skill1AttackData.position = pos;
+    m_skill1AttackData.forward = GetForward();
+    m_skill1AttackData.power += m_jobData.attackPower;
 
-    m_isAttacking = true;
-    //m_attackTimer.Start(m_attackData.animationTime);
+    m_skill1CoolDown.SetInterval(m_skill1AttackData.coolDown);
+    m_skill1CoolDown.Reset();
+
+    StartAttackAnimation(data.animationType);
 }
 
-void Player::Skill2() {
+void Player::Skill2(const AttackData& data) {
+    if (!m_skill2CoolDown.IsReady()) {
+        return;
+    }
+    m_attackTriggered = true;
 
+    m_skill2AttackData = data;
+
+    m_skill2AttackData.position = pos;
+    m_skill2AttackData.forward = GetForward();
+    m_skill2AttackData.power += m_jobData.attackPower;
+
+    m_skill2CoolDown.SetInterval(m_skill2AttackData.coolDown);
+    m_skill2CoolDown.Reset();
+
+    StartAttackAnimation(data.animationType);
 }
 
 void Player::ChangeModel(const ModelData& data) {
@@ -213,6 +225,9 @@ void Player::UpdateState() {
     if (m_isAttacking) {
         m_state = CharaState::Attack;
     }
+    else if (m_isDashing) {
+        m_state = CharaState::Dash;
+    }
     else if (m_isMoving) {
         m_state = CharaState::Walk;
     }
@@ -221,16 +236,38 @@ void Player::UpdateState() {
     }
 }
 
+void Player::StartAttackAnimation(AttackAnimationType type) {
+    switch (type) {
+    case AttackAnimationType::Swing:
+        m_attackTimer.Start(SwingAttackTime);
+        m_currentAttackAnimNo = HorizontalAnimation;
+        break;
+
+    case AttackAnimationType::Slam:
+        m_attackTimer.Start(SlamAttackTime);
+        m_currentAttackAnimNo = VerticalAnimation;
+        break;
+
+    case AttackAnimationType::Spin:
+        m_attackTimer.Start(SpinAttackTime);
+        m_currentAttackAnimNo = SpinAnimation;
+        break;
+    }
+
+    m_isAttacking = true;
+}
+
 void Player::UpdateAnimation() {
     int nextAnim = 0;
 
     float animSpeed = 0.5f;
-    if (m_state == CharaState::Attack) {
+    if (m_state == CharaState::Attack||m_state == CharaState::Dash) {
         animSpeed = 1.0f;
     }
 
     switch (m_state) {
     case CharaState::Idle: nextAnim = IdleAnimation; break;
+    case CharaState::Dash: nextAnim = WalkAnimation; break;
     case CharaState::Walk: nextAnim = WalkAnimation; break;
     case CharaState::Attack: nextAnim = m_currentAttackAnimNo; break;
     }

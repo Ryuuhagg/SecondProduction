@@ -90,6 +90,12 @@ bool Input::IsActionTrigger(Action action) {
         return IsKeyTrigger(config.KeyAttack)
             || IsPadTrigger(config.PadAttack)
             || IsMouseTrigger(MOUSE_INPUT_LEFT);
+    case Action::Skill1:
+        return IsKeyTrigger(config.KeySkill1)
+            || IsPadTrigger(config.PadSkill1);
+    case Action::Skill2:
+        return IsKeyTrigger(config.KeySkill2)
+            || IsPadTrigger(config.PadSkill2);
     }
 
     return false;
