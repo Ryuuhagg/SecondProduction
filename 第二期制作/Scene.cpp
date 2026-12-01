@@ -944,6 +944,7 @@ void Game::Update(SceneManager& manager) {
 		SetMouseDispFlag(FALSE);
 		Input::UpdateMouseDeltaFromCenter();
 
+<<<<<<< HEAD
 		if (waveBattle)
 		{
 			const bool wasAlive = p.IsAlive();
@@ -970,6 +971,11 @@ void Game::Update(SceneManager& manager) {
 			p.Update();
 			if (p.IsAttackTriggered()) e.AttackEnemies(p.GetAttackArea());
 			e.Update(p.GetPosition(), &p);
+=======
+		p.Update();
+		if (p.IsAttackTriggered()) {
+			e.AttackEnemies(p.GetAttackData());
+>>>>>>> develop
 		}
 		c.Update();
 		UpdateGameMap();

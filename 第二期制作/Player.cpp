@@ -8,10 +8,12 @@ Player::Player() :Character(10, 10000), m_normalAttackCoolDown(1000), m_skill1Co
     Init();
 }
 Player::~Player() {
+    MV1DeleteModel(m_model);
 }
 
 void Player::Init() {
-
+    ChangeModel(warrior);
+    MV1SetScale(m_model, VGet(0.5f, 0.5f, 0.5f));
     pos = GetStartPosition();
 
     angle = { 0.0f, 1.5f };
@@ -37,90 +39,47 @@ void Player::Update() {
     m_attackTriggered = false;
     m_isMoving = false;
     
-    Move();
-    UpdateState();
-    SetGameLoadedLayer(m_layer);
 
     if (Input::IsActionTrigger(Action::Attack)) {
-        NormalAttack();
+        NormalAttack(WarriorSwingAttackArea);
     }
 
+    if (Input::IsActionTrigger(Action::Skill1)) {
+        Skill1(WarriorSlamAttackArea);
+    }
 
+    if (Input::IsActionTrigger(Action::Skill2)) {
+        Skill2(WarriorSpinAttackArea);
+    }
 
-    if (m_isNomalAttacking && m_attackTimer.IsFinished()) {
-        m_isNomalAttacking = false;
+    if(!m_isAttacking)
+        Move();
+
+    UpdateState();
+    UpdateAnimation();
+
+    MV1SetPosition(m_model, pos);
+    MV1SetRotationXYZ(m_model, VGet(0, angle.x + DX_PI_F, 0));
+
+    SetGameLoadedLayer(m_layer);
+
+    if (m_isAttacking && m_attackTimer.IsFinished()) {
+        m_isAttacking = false;
         m_attackTimer.Stop();
     }
 
 }
 
 void Player::Draw() {
-    const int bodyColor = GetColor(255, 0, 0);
-    const int frontColor = GetColor(255, 255, 0);
+    int oldLighting = GetLightEnable();
 
-    float legHalfWidth = default_size * 0.35f;
-    float armHalfWidth = default_size * 0.35f;
-    float legOffset = default_size * 0.55f;
-    float armOffset = default_size + armHalfWidth;
-
-    PlayerPose pose;
-
-    VECTOR leftArmOffset = VGet(-armOffset, default_size * 2, 0.0f);
-    VECTOR rightArmOffset = VGet(armOffset, default_size * 2, 0.0f);
-
-    VECTOR leftShoulderOffset = VGet(-armOffset, default_size * 3, 0.0f);
-    VECTOR rightShoulderOffset = VGet(armOffset, default_size * 3, 0.0f);
-
-    VECTOR leftLegOffset = VGet(-legOffset, default_size, 0.0f);
-    VECTOR rightLegOffset = VGet(legOffset, default_size, 0.0f);
-
-    VECTOR leftHipOffset = VGet(-legOffset, default_size * 2, 0.0f);
-    VECTOR rightHipOffset = VGet(legOffset, default_size * 2, 0.0f);
-
-    VECTOR leftEyeOffset = VGet(-default_size * 0.4f, default_size * 0.3f, default_size + 1.0f);
-    VECTOR rightEyeOffset = VGet(default_size * 0.4f, default_size * 0.3f, default_size + 1.0f);
-
-    VECTOR mouthOffset = VGet(0.0f, -default_size * 0.3f, default_size + 1.0f);
-    
-    if (m_isMoving) {
-        m_animTime += 0.1f;
-        ApplyWalkAnimation(pose);
-    }
-    else {
-        m_animTime = 0;
-        ApplyIdolAnimation(pose);
-    }
-
-    if (m_isNomalAttacking) {
-        ApplyAttackAnimation(pose, m_attackData);
-    }
-
-    VECTOR head = VGet(pos.x, pos.y + default_size * 4, pos.z);
-    VECTOR leftArm = CalculatePartPositionFromJoint(leftArmOffset, leftShoulderOffset, pose.leftArm.angle, pose.leftArm.pitch);
-    VECTOR rightArm = CalculatePartPositionFromJoint(rightArmOffset,rightShoulderOffset, pose.rightArm.angle, pose.rightArm.pitch);
-    
-    VECTOR body = VGet(pos.x, pos.y + default_size * 2, pos.z);
-    VECTOR leftLeg = CalculatePartPositionFromJoint(leftLegOffset, leftHipOffset, pose.leftLeg.angle, pose.leftLeg.pitch);
-    VECTOR rightLeg = CalculatePartPositionFromJoint(rightLegOffset, rightHipOffset, pose.rightLeg.angle, pose.rightLeg.pitch);
-
-    VECTOR leftEye = VAdd(head, RotateXZ(leftEyeOffset));
-    VECTOR rightEye = VAdd(head, RotateXZ(rightEyeOffset));
-    VECTOR mouth = VAdd(head, RotateXZ(mouthOffset));
-
-    DrawBox(head, default_size, default_size, default_size, frontColor);
-    DrawBox(leftArm, armHalfWidth, default_size / 2, default_size, frontColor, pose.leftArm.angle, pose.leftArm.pitch);
-    DrawBox(rightArm, armHalfWidth, default_size / 2, default_size, frontColor, pose.rightArm.angle, pose.rightArm.pitch);
-    DrawWeapon(rightShoulderOffset, pose);
-    DrawBox(body, default_size, default_size, default_size, bodyColor);
-    DrawBox(leftLeg, legHalfWidth, default_size / 2, default_size, bodyColor, pose.leftLeg.angle, pose.leftLeg.pitch);
-    DrawBox(rightLeg, legHalfWidth, default_size / 2, default_size, bodyColor, pose.rightLeg.angle, pose.rightLeg.pitch);
-
-    DrawBox(leftEye, default_size * 0.15f, 2.0f, default_size * 0.15f, BLACK);
-    DrawBox(rightEye, default_size * 0.15f, 2.0f, default_size * 0.15f, BLACK);
-
-    DrawBox(mouth, default_size * 0.2f, 1.0f, default_size * 0.3f, BLACK);
-    if(m_isNomalAttacking)
-        DrawAttackArea(m_attackData);
+    SetUseLighting(FALSE);
+    SetLightEnable(FALSE);
+    MV1DrawModel(m_model);
+    SetLightEnable(oldLighting);
+    SetUseLighting(TRUE);
+    if(m_isAttacking)
+        DrawAttackArea(m_normalAttackData);
 }
 
 void Player::Move() {
@@ -163,239 +122,73 @@ void Player::Move() {
     nextPos.x += moveX * currentSpeed;
     nextPos.z += moveZ * currentSpeed;
     pos = ResolvePlayerMapCollisionForPlayer(pos, nextPos, playerRadius, y, m_layer);
-    // ŠK‘w•ÏX‚Í‚‚³‚¾‚¯‚Å‚ÍŒˆ‚ß‚È‚¢B
-    // ŠK’i‚Ìã’[/‰º’[‚Ü‚Åi‚ñ‚¾Žž‚¾‚¯ATryMoveLayerByStairs ‚ª m_layer ‚ðØ‚è‘Ö‚¦‚éB
 
 }
 
-void Player::NormalAttack() {
+void Player::NormalAttack(const AttackData& data) {
     if (!m_normalAttackCoolDown.IsReady()) {
         return;
     }
     m_attackTriggered = true;
 
-    m_attackData = WarriorSwingAttackArea;
+    m_normalAttackData = data;
 
-    m_attackData.position = pos;
-    m_attackData.forward = GetForward();
-    m_attackData.power += m_jobData.attackPower;
-    m_normalAttackCoolDown.SetInterval(m_attackData.coolDown);
+    m_normalAttackData.position = pos;
+    m_normalAttackData.forward = GetForward();
+    m_normalAttackData.power += m_jobData.attackPower;
+
+    m_normalAttackCoolDown.SetInterval(m_normalAttackData.coolDown);
     m_normalAttackCoolDown.Reset();
 
-    m_isNomalAttacking = true;
-    switch (m_attackData.animationType) {
-    case AttackAnimationType::Swing:
-        m_attackTimer.Start(SwingAttackTime);
-        break;
-    case AttackAnimationType::Slam:
-        m_attackTimer.Start(SlamAttackTime);
-        break;
-    }
+    StartAttackAnimation(data.animationType);
 }
 
-void Player::Skill1() {
+void Player::Skill1(const AttackData& data) {
     if (!m_skill1CoolDown.IsReady()) {
         return;
     }
     m_attackTriggered = true;
 
-    m_attackData = WarriorSlamAttackArea;
+    m_skill1AttackData = data;
 
-    m_attackData.position = pos;
-    m_attackData.forward = GetForward();
-    m_attackData.power += m_jobData.attackPower;
-    m_normalAttackCoolDown.SetInterval(m_attackData.coolDown);
-    m_normalAttackCoolDown.Reset();
+    m_skill1AttackData.position = pos;
+    m_skill1AttackData.forward = GetForward();
+    m_skill1AttackData.power += m_jobData.attackPower;
 
-    m_isNomalAttacking = true;
-    //m_attackTimer.Start(m_attackData.animationTime);
+    m_skill1CoolDown.SetInterval(m_skill1AttackData.coolDown);
+    m_skill1CoolDown.Reset();
+
+    StartAttackAnimation(data.animationType);
 }
 
-void Player::Skill2() {
-
-}
-
-void Player::DrawWeapon(VECTOR rightShoulderOffset, const PlayerPose& pose) {
-    VECTOR gripOffset = rightShoulderOffset;
-    gripOffset.y -= default_size * 1.8f;
-
-    const float armYaw = pose.rightArm.angle;
-    const float armPitch = pose.rightArm.pitch;
-    const VECTOR grip = CalculatePartPositionFromJoint(
-        gripOffset, rightShoulderOffset, armYaw, armPitch
-    );
-    // ’ÊíŽž‚Í³–Ê‚É…•½BUŒ‚’†‚Í˜r‚ÌU‚è‚É‡‚í‚¹‚é
-    const float swordPitch = m_isNomalAttacking ? armPitch : -DX_PI_F / 2.0f;
-    const float worldYaw = angle.x + armYaw;
-    const float horizontal = -sinf(swordPitch);
-
-    const VECTOR direction = VGet(
-        horizontal * sinf(worldYaw),
-        -cosf(swordPitch),
-        horizontal * cosf(worldYaw)
-    );
-
-    // •¿‚Ì’[‚ðŽè‚æ‚è­‚µŒã‚ë‚Éo‚·
-    const float length = m_sword.GetLength();
-    const VECTOR root = VSub(grip, VScale(direction, length * 0.12f));
-    const VECTOR tip = m_sword.GetTip(root, direction);
-    const VECTOR center = VScale(VAdd(root, tip), 0.5f);
-    const float halfWidth = m_sword.GetHalfWidth();
-
-    DrawBox(
-        center, halfWidth, halfWidth, length * 0.5f,
-        GetColor(210, 225, 245), armYaw, swordPitch
-    );
-    // UŒ‚‚ðŽn‚ß‚½ƒtƒŒ[ƒ€‚ÅA‘O‚ÌUŒ‚‚Ì‹OÕ‚ðÁ‚·
-    if (m_attackTriggered || !m_isNomalAttacking) {
-        m_swordTrail.clear();
-    }
-
-    if (!m_isNomalAttacking) {
+void Player::Skill2(const AttackData& data) {
+    if (!m_skill2CoolDown.IsReady()) {
         return;
     }
+    m_attackTriggered = true;
 
-    // ¡‚ÌŒ•‚ÌˆÊ’u‚ð‹L˜^‚µA’¼‹ß5‰ñ‚Ì•`‰æ‚Ô‚ñ‚¾‚¯Žc‚·
-    constexpr int maxTrailPoints = 5;
-    m_swordTrail.push_back({ grip, tip });
+    m_skill2AttackData = data;
 
-    if (m_swordTrail.size() > maxTrailPoints) {
-        m_swordTrail.pop_front();
+    m_skill2AttackData.position = pos;
+    m_skill2AttackData.forward = GetForward();
+    m_skill2AttackData.power += m_jobData.attackPower;
+
+    m_skill2CoolDown.SetInterval(m_skill2AttackData.coolDown);
+    m_skill2CoolDown.Reset();
+
+    StartAttackAnimation(data.animationType);
+}
+
+void Player::ChangeModel(const ModelData& data) {
+
+    if (m_model != 0) {
+        MV1DeleteModel(m_model);
     }
 
-    const auto trailColor = GetColor(255, 230, 140);
+    m_model = MV1LoadModel(data.path);
 
-    for (size_t i = 1; i < m_swordTrail.size(); ++i) {
-        const auto& previous = m_swordTrail[i - 1];
-        const auto& current = m_swordTrail[i];
-
-        DrawQuad3D(
-            previous.grip,
-            previous.tip,
-            current.tip,
-            current.grip,
-            trailColor
-        );
-    }
-}
-
-void Player::ApplyIdolAnimation(PlayerPose& pose)
-{
-
-}
-
-void Player::ApplyWalkAnimation(PlayerPose& pose)
-{
-    float swingAngle =
-        sinf(m_animTime) *
-        (30.0f * DX_PI_F / 180.0f);
-
-    pose.leftArm.pitch = swingAngle;
-    pose.rightArm.pitch = -swingAngle;
-
-    pose.leftLeg.pitch = -swingAngle;
-    pose.rightLeg.pitch = swingAngle;
-}
-
-void Player::ApplyAttackAnimation(PlayerPose& pose, AttackData& attack){
-    switch (attack.animationType) {
-    case AttackAnimationType::Swing:
-        ApplySwingAnimation(pose);
-        break;
-    case AttackAnimationType::Slam:
-        ApplySlamAnimation(pose);
-        break;
-    }
-}
-
-void Player::ApplySwingAnimation(PlayerPose& pose) {
-    float progress = m_attackTimer.GetProgress();
-
-    float startAngle = -80.0f * DX_PI_F / 180.0f;
-    float endAngle = 80.0f * DX_PI_F / 180.0f;
-
-    pose.rightArm.angle =
-        startAngle + (endAngle - startAngle) * progress;
-
-    // UŒ‚’†‚¾‚¯˜r‚ð‰¡Œü‚«‚É‚·‚é
-    pose.rightArm.pitch = -DX_PI_F / 2.0f;
-}
-
-void Player::ApplySlamAnimation(PlayerPose& pose) {
-    const float upPitch = -DX_PI_F;
-    const float downPitch = -DX_PI_F / 4.0f;
-    const float progress = m_attackTriggered ? 0.0f : m_attackTimer.GetProgress();
-
-    pose.rightArm.pitch = upPitch + (downPitch - upPitch) * progress;
-}
-
-void Player::DrawBox(VECTOR center, float halfWidth, float halfDepth, float halfHeight, int bodyColor, float addAngle, float pitchAngle) {
-    VECTOR bottom[4];
-    VECTOR top[4];
-
-    CreateDrawVertices(center, bottom, top, halfWidth, halfDepth, halfHeight, addAngle, pitchAngle);
-
-    //‰º
-    DrawQuad3D(bottom[0], bottom[1], bottom[2], bottom[3], bodyColor);
-    //ã
-    DrawQuad3D(top[0], top[1], top[2], top[3], bodyColor);
-    //‘¤–Ê
-    DrawQuad3D(bottom[0], bottom[1], top[1], top[0], bodyColor);
-    DrawQuad3D(bottom[0], bottom[3], top[3], top[0], bodyColor);
-    DrawQuad3D(bottom[1], bottom[2], top[2], top[1], bodyColor);
-    DrawQuad3D(bottom[2], bottom[3], top[3], top[2], bodyColor);
-}
-
-void Player::CreateDrawVertices(VECTOR center, VECTOR bottom[4], VECTOR top[4], float halfWidth, float halfDepth, float halfHeight, float addAngle, float pitchAngle) {
-    VECTOR bottomLocal[4] = {
-        VGet(-halfWidth, -halfHeight, -halfDepth),
-        VGet(halfWidth, -halfHeight, -halfDepth),
-        VGet(halfWidth, -halfHeight,  halfDepth),
-        VGet(-halfWidth, -halfHeight,  halfDepth)
-    };
-
-    VECTOR topLocal[4] = {
-        VGet(-halfWidth, halfHeight, -halfDepth),
-        VGet(halfWidth, halfHeight, -halfDepth),
-        VGet(halfWidth, halfHeight,  halfDepth),
-        VGet(-halfWidth, halfHeight,  halfDepth)
-    };
-
-    float cosPitch = cosf(pitchAngle);
-    float sinPitch = sinf(pitchAngle);
-
-    float rotateAngle = angle.x + addAngle;
-    float cosAngle = cosf(rotateAngle);
-    float sinAngle = sinf(rotateAngle);
-
-    for (int i = 0; i < 4; i++) {
-        VECTOR pitchBottom = VGet(
-            bottomLocal[i].x,
-            bottomLocal[i].y * cosPitch - bottomLocal[i].z * sinPitch,
-            bottomLocal[i].y * sinPitch + bottomLocal[i].z * cosPitch
-        );
-
-        VECTOR pitchTop = VGet(
-            topLocal[i].x,
-            topLocal[i].y * cosPitch - topLocal[i].z * sinPitch,
-            topLocal[i].y * sinPitch + topLocal[i].z * cosPitch
-        );
-        
-        VECTOR rotatedBottom = VGet(
-            pitchBottom.x * cosAngle + pitchBottom.z * sinAngle,
-            pitchBottom.y,
-            -pitchBottom.x * sinAngle + pitchBottom.z * cosAngle
-        );
-
-        VECTOR rotatedTop = VGet(
-            pitchTop.x * cosAngle + pitchTop.z * sinAngle,
-            pitchTop.y,
-            -pitchTop.x * sinAngle + pitchTop.z * cosAngle
-        );
-
-        bottom[i] = VAdd(center, rotatedBottom);
-        top[i] = VAdd(center, rotatedTop);
-    }
+    m_currentAnimNo = WalkAnimation;
+    m_animeIndex = MV1AttachAnim(m_model, m_currentAnimNo);
 }
 
 VECTOR Player::RotateXZ(VECTOR v)
@@ -443,6 +236,74 @@ VECTOR Player::CalculatePartPositionFromJoint(VECTOR partOffset, VECTOR jointOff
 void Player::UpdateState() {
     float x = Input::GetAxisLX();
     float y = Input::GetAxisLY();
+
+    if (m_isAttacking) {
+        m_state = CharaState::Attack;
+    }
+    else if (m_isDashing) {
+        m_state = CharaState::Dash;
+    }
+    else if (m_isMoving) {
+        m_state = CharaState::Walk;
+    }
+    else {
+        m_state = CharaState::Idle;
+    }
+}
+
+void Player::StartAttackAnimation(AttackAnimationType type) {
+    switch (type) {
+    case AttackAnimationType::Swing:
+        m_attackTimer.Start(SwingAttackTime);
+        m_currentAttackAnimNo = HorizontalAnimation;
+        break;
+
+    case AttackAnimationType::Slam:
+        m_attackTimer.Start(SlamAttackTime);
+        m_currentAttackAnimNo = VerticalAnimation;
+        break;
+
+    case AttackAnimationType::Spin:
+        m_attackTimer.Start(SpinAttackTime);
+        m_currentAttackAnimNo = SpinAnimation;
+        break;
+    }
+
+    m_isAttacking = true;
+}
+
+void Player::UpdateAnimation() {
+    int nextAnim = 0;
+
+    float animSpeed = 0.5f;
+    if (m_state == CharaState::Attack||m_state == CharaState::Dash) {
+        animSpeed = 1.0f;
+    }
+
+    switch (m_state) {
+    case CharaState::Idle: nextAnim = IdleAnimation; break;
+    case CharaState::Dash: nextAnim = WalkAnimation; break;
+    case CharaState::Walk: nextAnim = WalkAnimation; break;
+    case CharaState::Attack: nextAnim = m_currentAttackAnimNo; break;
+    }
+
+    if (nextAnim != m_currentAnimNo) {
+
+        MV1DetachAnim(m_model, m_animeIndex);
+
+        m_animeIndex = MV1AttachAnim(m_model, nextAnim);
+        MV1SetAttachAnimBlendRate(m_model, m_animeIndex, 1.0f);
+
+        m_currentAnimNo = nextAnim;
+    }
+
+    float now = MV1GetAttachAnimTime(m_model, m_animeIndex);
+    float total = MV1GetAttachAnimTotalTime(m_model, m_animeIndex);
+
+    now += animSpeed;
+    now = fmod(now, total);
+
+    MV1SetAttachAnimTime(m_model, m_animeIndex, now);
 }
 
 int Player::GetLayer() const {

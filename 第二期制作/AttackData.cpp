@@ -164,14 +164,25 @@ AttackData WarriorSlamAttackArea = [] {
     AttackData attack;
     attack.shape = AttackShape::RectAngle;
     attack.range = 80.0f;
-    attack.power = 10;
+    attack.power = 20;
     attack.coolDown = 300;
     attack.animationType = AttackAnimationType::Slam;
     attack.radius = 30.0f;
-    attack.stunFrames = 300;
+    attack.stunFrames = 1000;
     attack.knockback = 5.0f;
     return attack;
     }();
 
+
+AttackData WarriorSpinAttackArea = [] {
+    AttackData attack;
+    attack.shape = AttackShape::Circle;
+    attack.range = 100.0f;
+    attack.power = 30;
+    attack.coolDown = 3000;
+    attack.animationType = AttackAnimationType::Spin;
+    attack.knockback = 15.0f;
+    return attack;
+    }();
 
 #pragma endregion
