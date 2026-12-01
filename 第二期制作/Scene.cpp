@@ -15,6 +15,9 @@
 #include"GameObjects.h"
 // 2026-06-12: ?????G??EVENT???番?????A?G??p?????????????????????B
 #include"GameEnemies.h"
+#include"Player.h"
+#include"Camera.h"
+#include"EnemyManager.h"
 #include<fstream>
 #include<vector>
 #include<string>
@@ -22,7 +25,7 @@
 #include<windows.h>
 using namespace std;
 Player p;
-Camela c(p);
+Camera c(p);
 EnemyManager e;
 static bool IsMapCsvExists(int mapIndex)
 {
@@ -167,7 +170,7 @@ static bool IsEditorMapStartGoalOnFloor()
 		FloorMap[startY][startZ][startX] >= 0 &&
 		FloorMap[goalY][goalZ][goalX] >= 0;
 }
-
+/*
 static bool IsStartGoalConnected()
 {
 	LoadGameMap();
@@ -177,10 +180,9 @@ static bool IsStartGoalConnected()
 	//if (startY != goalY)
 		//return false;
 
-	auto path = FindMapPathBFS(startY, startX, startZ, goalY, goalX, goalZ);
 	return !path.empty();
 }
-
+*/
 Title::Title(){
 	Init();
 }
@@ -745,13 +747,6 @@ void Select::Update(SceneManager& manager) {
 			break;
 		}
 
-		if (!IsStartGoalConnected())
-		{
-			showStartGoalWarning = true;
-			changeFlg = 0;
-			break;
-		}
-
 		manager.GetSoundManager().Play("confirm");
 
 		manager.ChangeScene(
@@ -816,6 +811,7 @@ void Game::Init() {
 	showingOption = false;
 
 	timer.Reset();
+	timer.Pause();
 	UISet();
 	InitGameMap();
 	// 2026-06-02: マップ読込後のEVENT配置からゲーム中ギミックを生成するため追加。
@@ -823,6 +819,7 @@ void Game::Init() {
 	// 2026-06-12: [ENEMY]???????G???AEVENT?M?~?b?N???????????????????B
 	//InitGameEnemies();
 	p.Init();
+	c.ResetView();
 	e.Init();
 
 }
@@ -830,7 +827,7 @@ void Game::Init() {
 void Game::Draw() {
 	p.Draw();
 	// 2026-07-23: 敵デバッグ文字は出さず、現在階層の敵本体だけ描画する。
-	e.DrawLayer(GetGameDrawLayer());
+	e.Draw();
 	//DrawString(WIDTH / 2, HEIGHT-550, "ゲーム画面", GetColor(255, 255, 255));
 	DrawGameMap();
 	// 2026-05-18: 迷路探索中に階層と通った道が見えるよう、3D描画の後にミニマップを重ねる。
@@ -838,10 +835,10 @@ void Game::Draw() {
 	DrawGameObjects();
 	// 2026-06-12: ?G?{???G?e??EVENT?`?悩?番????`?????????B
 	//DrawGameEnemies();
-	DrawMiniMap(p.getVECTOR());
+	DrawMiniMap(p.GetPosition());
 	DrawGameObjectHUD();
-	DrawFormatString(20, 92, WHITE, "LIFE %d", p.GetLife());
 	DrawFormatString(20, 122, WHITE, "layer %d", p.GetLayer());
+	DrawFormatString(20, 142, WHITE, "hp %d", p.GetHp());
 
 	elapsed = (timer.Elapsed() / 1000) % 60;
 	int minutes = timer.Elapsed() / 60000;
@@ -889,7 +886,10 @@ void Game::Update(SceneManager& manager) {
 		Input::UpdateMouseDeltaFromCenter();
 
 		p.Update();
-		e.Update(p.getVECTOR(), p.GetLayer());
+		if (p.IsAttackTriggered()) {
+			e.AttackEnemies(p.GetAttackData());
+		}
+		e.Update(p.GetPosition(), &p);
 		c.Update();
 		UpdateGameMap();
 
@@ -897,23 +897,15 @@ void Game::Update(SceneManager& manager) {
 
 		// 2026-06-02: 取るもの/避けるもの/鍵扉/投げ敵をプレイヤー位置に合わせて更新するため追加。
 		bool playerDamaged = false;
-		int playerLayer = GetMapLayerFromWorldY(p.getVECTOR().y + BLOCK_SIZE * 0.5f);
-		UpdateGameObjects(p.getVECTOR(), playerLayer, playerDamaged);
+		int playerLayer = GetMapLayerFromWorldY(p.GetPosition().y + BLOCK_SIZE * 0.5f);
+		UpdateGameObjects(p.GetPosition(), playerLayer, playerDamaged);
 		// 2026-06-12: ?GAI??G?e????????????X?V?????????B
 	//	UpdateGameEnemies(p.getVECTOR(), playerLayer, playerDamaged);
 		if (playerDamaged)
 		{
 			timer.Pause();
-			p.Damage();
-			manager.Trans(make_unique<DamageFade>(p.GetLife()));
 		}
-		if (e.IsHitPlayer(p.getVECTOR(), p.GetLayer()))
-		{
-			timer.Pause();
-			p.Damage();
-			manager.Trans(make_unique<DamageFade>(p.GetLife()));
-		}
-
+		
 		// 2026-06-02: ライフが尽きた時にゲームを終わらせるため追加。
 		if (!p.IsAlive())
 		{
@@ -1068,7 +1060,7 @@ void Game::BuildPauseUI() {
 bool Game::IsGoal() {
 	// 2026-07-15: ジャンプ高さで上階扱いになると、1階から2階ゴールに触れた判定になるため実際の所属レイヤーを見る。
 	int playerLayer = p.GetLayer();
-	return IsGoalWorldPosition(playerLayer, p.getVECTOR().x, p.getVECTOR().z) && IsGameObjectGoalUnlocked();
+	return IsGoalWorldPosition(playerLayer, p.GetPosition().x, p.GetPosition().z) && IsGameObjectGoalUnlocked();
 }
 
 Result::Result(int time, GameLaunchMode launchMode, GameResult result) : clearTime(time), launchMode(launchMode), result(result) {

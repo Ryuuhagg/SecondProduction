@@ -32,6 +32,15 @@ struct Config {
 	int KeyBack;
 	int KeyRight;
 	int KeyLeft;
+
+	int KeyAttack;
+	int PadAttack;
+
+	int KeySkill1;
+	int PadSkill1;
+
+	int KeySkill2;
+	int PadSkill2;
 };
 
 class Option {

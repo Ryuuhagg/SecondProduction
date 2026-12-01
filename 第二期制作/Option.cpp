@@ -176,6 +176,14 @@ void Option::SaveOption(const Config& config) {
 	j["KeyRight"] = KeyToStringSafe(config.KeyRight);
 	j["KeyLeft"] = KeyToStringSafe(config.KeyLeft);
 
+	j["KeyAttack"] = KeyToStringSafe(config.KeyAttack);
+	j["PadAttack"] = PadToStringSafe(config.PadAttack);
+
+	j["KeySkill1"] = KeyToStringSafe(config.KeySkill1);
+	j["PadSkill1"] = PadToStringSafe(config.PadSkill1);
+	j["KeySkill2"] = KeyToStringSafe(config.KeySkill2);
+	j["PadSkill2"] = PadToStringSafe(config.PadSkill2);
+
 	ofstream file("config.json");
 	if (file) {
 		file << j.dump(4);
@@ -218,6 +226,15 @@ void Option::LoadOption(Config& config) {
 		config.KeyBack = StringToKeySafe(j.value("KeyBack", "S"));
 		config.KeyRight = StringToKeySafe(j.value("KeyRight", "D"));
 		config.KeyLeft = StringToKeySafe(j.value("KeyLeft", "A"));
+
+		config.KeyAttack = StringToKeySafe(j.value("KeyAttack", "ENTER"));
+		config.PadAttack = StringToPadSafe(j.value("PadAttack", "B"));
+
+		config.KeySkill1 = StringToKeySafe(j.value("KeyAttack", "E"));
+		config.PadSkill1 = StringToPadSafe(j.value("PadAttack", "Y"));
+
+		config.KeySkill2 = StringToKeySafe(j.value("KeyAttack", "Q"));
+		config.PadSkill2 = StringToPadSafe(j.value("PadAttack", "X"));
 	}
 	else {
 		config.masterVolume = 50;
@@ -249,6 +266,15 @@ void Option::LoadOption(Config& config) {
 		config.KeyBack = KEY_INPUT_S;
 		config.KeyRight = KEY_INPUT_D;
 		config.KeyLeft = KEY_INPUT_A;
+
+		config.KeyAttack = KEY_INPUT_RETURN;
+		config.PadAttack = PAD_INPUT_2;
+
+		config.KeySkill1 = KEY_INPUT_E;
+		config.PadSkill1 = PAD_INPUT_4;
+
+		config.KeySkill2 = KEY_INPUT_Q;
+		config.PadSkill2 = PAD_INPUT_3;
 
 		SaveOption(config);
 	}
