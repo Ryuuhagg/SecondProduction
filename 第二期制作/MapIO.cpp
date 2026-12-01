@@ -79,6 +79,11 @@ static void BuildMapFolderPath(char* folderPath, size_t folderPathSize)
 
 static void BuildCurrentMapFileName(char* fileName, size_t fileNameSize)
 {
+    if (strcmp(gameCurrentMapName, "arena") == 0)
+    {
+        sprintf_s(fileName, fileNameSize, "data\\maps\\arena\\map.csv");
+        return;
+    }
     char folderPath[260];
     BuildMapFolderPath(folderPath, sizeof(folderPath));
     sprintf_s(fileName, fileNameSize, "%s\\map.csv", folderPath);

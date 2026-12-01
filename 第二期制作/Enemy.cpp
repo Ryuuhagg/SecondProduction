@@ -1,4 +1,7 @@
 #include"Enemy.h"
+#include"MapLoader.h"
+#include <algorithm>
+#include <cmath>
 
 #pragma region === Enemy ===
 Enemy::Enemy(float speed, int maxHp) : Character(speed, maxHp), m_isActive(false) ,m_coolDown(1),m_radius(10), m_targetPos(VGet(0,0,0)), m_target(nullptr) {}
@@ -38,6 +41,30 @@ void Enemy::Update() {
 void Enemy::Draw() {
     if (!m_isActive)
         return;
+    // モデル設定CSVのスケールをそのまま使い、描画後に共有モデルの状態を戻す。
+    constexpr int meleeModelId = 8;
+    if (meleeModelId >= 0 && meleeModelId < MODEL_MAX && gameModelHandles[meleeModelId] >= 0)
+    {
+        const int handle = gameModelHandles[meleeModelId];
+        const VECTOR oldPosition = MV1GetPosition(handle);
+        const VECTOR oldRotation = MV1GetRotationXYZ(handle);
+        const VECTOR oldScale = MV1GetScale(handle);
+        const COLOR_F oldDiffuse = MV1GetDifColorScale(handle);
+        const COLOR_F oldAmbient = MV1GetAmbColorScale(handle);
+
+        MV1SetPosition(handle, pos);
+        MV1SetRotationXYZ(handle, VGet(0.0f, m_facingAngle + DX_PI_F, 0.0f));
+        MV1SetDifColorScale(handle, GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        MV1SetAmbColorScale(handle, GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        MV1DrawModel(handle);
+
+        MV1SetPosition(handle, oldPosition);
+        MV1SetRotationXYZ(handle, oldRotation);
+        MV1SetScale(handle, oldScale);
+        MV1SetDifColorScale(handle, oldDiffuse);
+        MV1SetAmbColorScale(handle, oldAmbient);
+        return;
+    }
 
     const float attackAmount =
         static_cast<float>(m_attackAnimationRemaining) / attackAnimationFrames;
@@ -69,6 +96,57 @@ void Enemy::ApplyHit(const AttackData& data) {
         m_knockbackDir = VNorm(m_knockbackDir);
 }
 
+bool Enemy::IsHitBy(const AttackData& data) const
+{
+    // 敵の中心だけでなく半径上も調べ、見た目の端でも攻撃が当たるようにする。
+    if (data.Contains(pos))
+        return true;
+
+    constexpr float diagonal = 0.70710678f;
+    const VECTOR offsets[] = {
+        VGet(m_radius, 0.0f, 0.0f), VGet(-m_radius, 0.0f, 0.0f),
+        VGet(0.0f, 0.0f, m_radius), VGet(0.0f, 0.0f, -m_radius),
+        VGet(m_radius * diagonal, 0.0f, m_radius * diagonal),
+        VGet(m_radius * diagonal, 0.0f, -m_radius * diagonal),
+        VGet(-m_radius * diagonal, 0.0f, m_radius * diagonal),
+        VGet(-m_radius * diagonal, 0.0f, -m_radius * diagonal)
+    };
+    for (const VECTOR offset : offsets)
+        if (data.Contains(VAdd(pos, offset)))
+            return true;
+    return false;
+}
+void ResolveEnemyRepulsion(Enemy& a, Enemy& b)
+{
+    if (!a.IsActive() || !b.IsActive())
+        return;
+
+    VECTOR diff = VSub(b.GetPosition(), a.GetPosition());
+    diff.y = 0.0f;
+    const float distance = VSize(diff);
+    const float minDistance = a.GetRadius() + b.GetRadius();
+    if (distance >= minDistance)
+        return;
+
+    const VECTOR direction = distance <= 0.001f ? VGet(1.0f, 0.0f, 0.0f) : VNorm(diff);
+    const VECTOR push = VScale(direction, (minDistance - distance) * 0.5f);
+    a.AddPosition(VScale(push, -1.0f));
+    b.AddPosition(push);
+}
+
+void Enemy::MoveTowardTarget(float stopDistance)
+{
+    VECTOR direction = VSub(m_targetPos, pos);
+    direction.y = 0.0f;
+    const float distance = VSize(direction);
+    if (distance <= stopDistance || distance <= 0.001f)
+        return;
+
+    m_facingAngle = atan2f(direction.x, direction.z);
+    const float step = (std::min)(m_speed, distance - stopDistance);
+    pos = VAdd(pos, VScale(VScale(direction, 1.0f / distance), step));
+}
+
 void Enemy::SetTargetPosition(VECTOR targetPos)
 {
     m_targetPos = targetPos;
@@ -81,7 +159,8 @@ void Enemy::SetTarget(Damageable* target) {
 #pragma endregion
 
 #pragma region MeleeEnemy
-EnemyMelee::EnemyMelee():Enemy(1,100){}
+EnemyMelee::EnemyMelee() : EnemyMelee(1.0f, 100) {}
+EnemyMelee::EnemyMelee(float speed, int maxHp) : Enemy(speed, maxHp) {}
 
 void EnemyMelee::Init(VECTOR startPos){
     pos = startPos;
@@ -102,26 +181,20 @@ void EnemyMelee::Attack() {
     m_attackAnimationRemaining = attackAnimationFrames;
 }
 
-void EnemyMelee::Move() {
-    VECTOR dir = VSub(m_targetPos, pos);
-    dir.y = 0.0f;
-
-    float length = VSize(dir);
-
-    // 攻撃可能距離まで近づいたらそれ以上近づかない
-    const float attackRange = 80.0f;
-    if (length <= attackRange) {
-        if (m_coolDown.IsReady()) {
+void EnemyMelee::Move()
+{
+    VECTOR direction = VSub(m_targetPos, pos);
+    direction.y = 0.0f;
+    if (VSize(direction) <= m_moveStopDistance)
+    {
+        if (m_coolDown.IsReady())
+        {
             Attack();
             m_coolDown.Reset();
         }
         return;
     }
-
-    dir = VNorm(dir);
-
-    pos.x += dir.x * m_speed;
-    pos.z += dir.z * m_speed;
+    MoveTowardTarget(m_moveStopDistance);
 }
 
 

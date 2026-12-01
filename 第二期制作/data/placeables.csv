@@ -1,0 +1,3 @@
+id,name,cost,hp,damage
+1,Wall,50,300,0
+2,Turret,150,150,20

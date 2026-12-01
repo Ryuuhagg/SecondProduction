@@ -27,7 +27,12 @@
 # 2026-07-21: チェックポイントを最新のKenney旗モデルへ差し替え、他のKenneyモデルと同じ4倍スケールで表示する。,,,,,,,,,
 23,EVENT,model/3Dmodels/ギミック/platformer/flag.mv1,ui/model23.png,4,4,4,7,,
 # 2026-07-21: エディターの敵プレビューも、ゲーム中のEnemy(id 0)が実際に使うbeeモデルに合わせる。,,,,,,,,,
-8,ENEMY,mv1Model/animal-bee.mv1,ui/model8.png,0.5,0.5,0.5,0,,
+# 敵一覧にRuneGolemとBudSlimeを追加。モデルIDはWave設定と共通。
+8,ENEMY,mv1Model/EmberBeetle.mv1,ui/model8.png,0.5,0.5,0.5,0,,
+9,ENEMY,mv1Model/RuneGolem.mv1,-,0.5,0.5,0.5,0,,
+10,ENEMY,mv1Model/BudSlime.mv1,-,0.5,0.5,0.5,0,,
+11,ENEMY,mv1Model/DuskBat.mv1,-,0.5,0.5,0.5,0,,
+12,TURRET,mv1Model/Turret.mv1,-,1.0,1.0,1.0,,,
 # 2026-07-21: Kenney追加モデルの床/角をエディターとゲーム側で使えるよう登録。,,,,,,,,,
 # 2026-07-21: 追加モデルが既存ブロックより小さいため、読み込み時スケールを4倍にする。,,,,,,,,,
 # 2026-07-21: EVENT以外は8列目をoffsetX、9列目をoffsetZ、10列目をoffsetYとしてモデル原点のズレを調整する。,,,,,,,,,

@@ -5,7 +5,26 @@
 #include"Input.h"
 #include"OptionMenuUI.h"
 #include"Timer.h"
+#include <functional>
+#include <memory>
 class SceneManager;
+class Player;
+
+struct WaveBattleCallbacks
+{
+    std::function<void(Player&)> initializePlayer;
+    std::function<void(Player&)> respawnPlayer;
+    std::function<void(float, Player&)> update;
+    std::function<void()> drawObjects;
+    std::function<bool()> finished;
+    std::function<bool()> gameOver;
+    std::function<int()> waveNumber;
+    std::function<int()> enemiesRemaining;
+    std::function<int()> totalEnemies;
+    std::function<int()> baseHP;
+    std::function<int()> baseMaxHP;
+    std::function<void(SceneManager&)> returnToPreparation;
+};
 
 class Scene {
 protected:
@@ -75,6 +94,10 @@ enum class GameResult {
 // 迷路をプレイするシーン
 class Game :public Scene {
 	GameLaunchMode launchMode;
+	std::shared_ptr<WaveBattleCallbacks> waveBattle;
+	int wavePreviousFrame = 0;
+	float waveRespawnTimer = 0.0f;
+	bool waveGameOver = false;
 	bool isPause;
 	bool goTitle;
 	bool confirmSaveOnTitle;
@@ -91,6 +114,7 @@ class Game :public Scene {
 	int elapsed;
 public:
 	Game(GameLaunchMode launchMode = GameLaunchMode::NormalPlay);
+	explicit Game(std::shared_ptr<WaveBattleCallbacks> waveBattle);
 	void UISet() override;
 	void Init() override;
 	void Update(SceneManager& manager) override;

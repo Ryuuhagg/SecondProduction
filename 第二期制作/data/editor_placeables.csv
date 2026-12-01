@@ -1,0 +1,6 @@
+id,name,cost,hp,damage,kind,model_id
+1,Wall,50,300,0,WALL,1
+2,Turret,150,150,20,TURRET,12
+3,WallTop,75,400,0,WALL,3
+4,WallDetail,100,500,0,WALL,4
+33,BarredWall,150,600,0,WALL,33

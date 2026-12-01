@@ -5,6 +5,9 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <cstring>
+#include <limits>
+#include <cstdlib>
 #include <vector>
 #include <math.h>
 
@@ -12,6 +15,11 @@ using namespace std;
 
 static void BuildGameMapFileName(char* fileName, size_t fileNameSize)
 {
+    if (strcmp(gameCurrentMapName, "arena") == 0)
+    {
+        sprintf_s(fileName, fileNameSize, "data\\maps\\arena\\map.csv");
+        return;
+    }
     // 2026-07-15: ゲーム側も maps/マップ名/map.csv から読み込む新しい管理形式へ合わせる。
     if (gameCurrentMapName[0] != '\0')
         sprintf_s(fileName, fileNameSize, "maps\\%s\\map.csv", gameCurrentMapName);
@@ -675,6 +683,7 @@ void LoadGameMap()
 
     string section;
     string line;
+    bool startMarkerLoaded = false;
 
     while (getline(ifs, line))
     {
@@ -894,6 +903,52 @@ void LoadGameMap()
     }
 
     // 2026-05-20: マップロード直後は、スタート地点の層だけを生成対象として扱う。
+    if (!startMarkerLoaded)
+    {
+        // START is absent: locate the base marker (EVENT 0), or assume the board center as the base.
+        int baseX = BLOCK_NUM_X / 2, baseY = 0, baseZ = BLOCK_NUM_Z / 2;
+        bool foundBase = false;
+        for (int y = 0; y < BLOCK_NUM_Y && !foundBase; ++y)
+            for (int z = 0; z < BLOCK_NUM_Z && !foundBase; ++z)
+                for (int x = 0; x < BLOCK_NUM_X; ++x)
+                    if (GameEventMap[y][z][x] == 0 && GameFloorMap[y][z][x] >= 0)
+                    { baseX = x; baseY = y; baseZ = z; foundBase = true; break; }
+        if (!foundBase && GameFloorMap[baseY][baseZ][baseX] < 0)
+        {
+            int bestScore = (std::numeric_limits<int>::max)();
+            for (int y = 0; y < BLOCK_NUM_Y; ++y)
+                for (int z = 0; z < BLOCK_NUM_Z; ++z)
+                    for (int x = 0; x < BLOCK_NUM_X; ++x)
+                        if (GameFloorMap[y][z][x] >= 0)
+                        {
+                            const int score = std::abs(x - BLOCK_NUM_X / 2) + std::abs(z - BLOCK_NUM_Z / 2) + y * BLOCK_NUM_X;
+                            if (score < bestScore) { bestScore = score; baseX = x; baseY = y; baseZ = z; }
+                        }
+        }
+        // Spawn on the +Z/front side of the base. If that tile has no floor, choose the closest floor tile.
+        int spawnX = baseX, spawnZ = baseZ + 3;
+        const auto isSpawnFloor = [baseY](int x, int z)
+        {
+            return x >= 0 && x < BLOCK_NUM_X && z >= 0 && z < BLOCK_NUM_Z &&
+                   GameFloorMap[baseY][z][x] >= 0 && GameWallMapA[baseY][z][x] < 0 &&
+                   GameWallMapB[baseY][z][x] < 0 && GameCornerMap[baseY][z][x] < 0 &&
+                   GameCollisionMap[baseY][z][x] < 0;
+        };
+        if (!isSpawnFloor(spawnX, spawnZ))
+        {
+            int bestDistance = (std::numeric_limits<int>::max)();
+            for (int z = 0; z < BLOCK_NUM_Z; ++z)
+                for (int x = 0; x < BLOCK_NUM_X; ++x)
+                    if (isSpawnFloor(x, z))
+                    {
+                        const int distance = std::abs(x - baseX) + std::abs(z - (baseZ + 3));
+                        if (distance < bestDistance) { bestDistance = distance; spawnX = x; spawnZ = z; }
+                    }
+        }
+        gameStartX = spawnX;
+        gameStartY = baseY;
+        gameStartZ = spawnZ;
+    }
     gameLoadedLayer = gameStartY;
     gameDrawLayer = gameStartY;
     gameLayerFadeNextLayer = gameStartY;

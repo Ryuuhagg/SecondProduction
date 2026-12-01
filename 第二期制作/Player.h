@@ -64,6 +64,8 @@ public:
 	~Player();
 
 	void Init();
+	void Init(VECTOR startPosition, int layer);
+	void Respawn(VECTOR startPosition, int layer);
 	void Update()override;
 	void Draw() override;
 

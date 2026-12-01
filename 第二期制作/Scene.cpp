@@ -18,12 +18,17 @@
 #include"Player.h"
 #include"Camera.h"
 #include"EnemyManager.h"
+#include<filesystem>
 #include<fstream>
 #include<vector>
+#include<algorithm>
+#include<utility>
 #include<string>
 #include<cstring>
 #include<windows.h>
 using namespace std;
+
+std::unique_ptr<Scene> CreateWavePlayScene(const std::filesystem::path& dataRoot, std::string& error);
 Player p;
 Camera c(p);
 EnemyManager e;
@@ -434,17 +439,16 @@ void Select::UISet()
 	);
 
 	createBtn->SetOnClick([this]() {
-		changeFlg = 2;
+		changeFlg = 4;
 		});
 
 	auto createText = make_shared<Label>(
 		Pos{ 730, 488 },
 		0, 0,
-		"作る",
+		"フェーズ",
 		BLACK
 	);
 
-	// タイトルへ戻る
 	auto backBtn = make_shared<Button>(
 		Pos{ 560, 565 },
 		160,
@@ -724,6 +728,13 @@ void Select::Update(SceneManager& manager) {
 		return;
 	}
 
+	// Phase screen can also be opened with F5 or a direct mouse click.
+	const int mouseX = Input::GetMouseX();
+	const int mouseY = Input::GetMouseY();
+	if (Input::IsKeyTrigger(KEY_INPUT_F5) ||
+	    (Input::IsMouseTrigger(MOUSE_INPUT_LEFT) && mouseX >= 680 && mouseX < 840 && mouseY >= 470 && mouseY < 525))
+		changeFlg = 4;
+
 	if (!first)
 	{
 		uiManager.SetSoundManager(
@@ -737,15 +748,17 @@ void Select::Update(SceneManager& manager) {
 	{
 		// 選択したマップで遊ぶ
 	case 1:
-		ApplySelectedMap();
-		LoadMapByName(gameCurrentMapName);
+		strcpy_s(gameCurrentMapName, sizeof(gameCurrentMapName), "arena");
+		LoadMapByName("arena");
 
+		/* Legacy START/GOAL validation kept commented out as requested.
 		if (!IsEditorMapStartGoalOnFloor())
 		{
 			titleMapFloorWarning = true;
 			changeFlg = 0;
 			break;
 		}
+		*/
 
 		manager.GetSoundManager().Play("confirm");
 
@@ -769,6 +782,24 @@ void Select::Update(SceneManager& manager) {
 		return;
 
 		// タイトルへ戻る
+	case 4:
+	{
+		// Phase uses its Wave arena map and Wave CSV set under ./data.
+		strcpy_s(gameCurrentMapName, sizeof(gameCurrentMapName), "arena");
+		LoadMapByName("arena");
+		std::string error;
+		auto waveScene = CreateWavePlayScene(std::filesystem::path("data"), error);
+		if (!waveScene)
+		{
+			MessageBoxA(nullptr, error.c_str(), "Wave editor", MB_OK | MB_ICONERROR);
+			changeFlg = 0;
+			break;
+		}
+		manager.GetSoundManager().Play("confirm");
+		manager.ChangeScene(std::move(waveScene), make_unique<Slide>());
+		return;
+	}
+
 	case 3:
 		manager.GetSoundManager().Play("cancel");
 
@@ -787,11 +818,19 @@ Game::Game(GameLaunchMode launchMode) : launchMode(launchMode) {
 	Init();
 }
 
+Game::Game(std::shared_ptr<WaveBattleCallbacks> callbacks)
+	: launchMode(GameLaunchMode::NormalPlay), waveBattle(std::move(callbacks)) {
+	Init();
+}
+
 void Game::UISet() {
 	BuildPauseUI();
 }
 
 void Game::Init() {
+	wavePreviousFrame = GetNowCount();
+	waveRespawnTimer = 0.0f;
+	waveGameOver = false;
 	isPause = false;
 	goTitle = false;
 
@@ -818,7 +857,10 @@ void Game::Init() {
 	InitGameObjects();
 	// 2026-06-12: [ENEMY]???????G???AEVENT?M?~?b?N???????????????????B
 	//InitGameEnemies();
-	p.Init();
+	if (waveBattle && waveBattle->initializePlayer)
+		waveBattle->initializePlayer(p);
+	else
+		p.Init();
 	c.ResetView();
 	e.Init();
 
@@ -827,18 +869,32 @@ void Game::Init() {
 void Game::Draw() {
 	p.Draw();
 	// 2026-07-23: 敵デバッグ文字は出さず、現在階層の敵本体だけ描画する。
-	e.Draw();
+	if (!waveBattle)
+		e.Draw();
 	//DrawString(WIDTH / 2, HEIGHT-550, "ゲーム画面", GetColor(255, 255, 255));
 	DrawGameMap();
 	// 2026-05-18: 迷路探索中に階層と通った道が見えるよう、3D描画の後にミニマップを重ねる。
 	// 2026-06-02: 取るもの/鍵/敵弾などを3D上に表示し、状態HUDも出すため追加。
 	DrawGameObjects();
+	if (waveBattle && waveBattle->drawObjects)
+		waveBattle->drawObjects();
 	// 2026-06-12: ?G?{???G?e??EVENT?`?悩?番????`?????????B
 	//DrawGameEnemies();
 	DrawMiniMap(p.GetPosition());
 	DrawGameObjectHUD();
 	DrawFormatString(20, 122, WHITE, "layer %d", p.GetLayer());
 	DrawFormatString(20, 142, WHITE, "hp %d", p.GetHp());
+	if (waveBattle)
+	{
+		DrawFormatString(20, 162, WHITE, "WAVE %d", waveBattle->waveNumber ? waveBattle->waveNumber() : 0);
+		DrawFormatString(20, 182, WHITE, "ENEMY %d / %d", waveBattle->enemiesRemaining ? waveBattle->enemiesRemaining() : 0, waveBattle->totalEnemies ? waveBattle->totalEnemies() : 0);
+		DrawFormatString(20, 202, WHITE, "BASE %d / %d", waveBattle->baseHP ? waveBattle->baseHP() : 0, waveBattle->baseMaxHP ? waveBattle->baseMaxHP() : 0);
+		if (waveGameOver)
+		{
+			SetDrawBlendMode(DX_BLENDMODE_ALPHA, 190); DrawBox(0, 0, WIDTH, HEIGHT, BLACK, TRUE); SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+			DrawFormatStringToHandle(WIDTH / 2 - 100, HEIGHT / 2, WHITE, FontManager::Get(48), "GAME OVER");
+		}
+	}
 
 	elapsed = (timer.Elapsed() / 1000) % 60;
 	int minutes = timer.Elapsed() / 60000;
@@ -882,14 +938,39 @@ void Game::Update(SceneManager& manager) {
 
 	if (!isPause)
 	{
+		const int waveNow = GetNowCount();
+		const float waveDelta = (std::max)(0.0f, (std::min)(0.1f, (waveNow - wavePreviousFrame) / 1000.0f));
+		wavePreviousFrame = waveNow;
 		SetMouseDispFlag(FALSE);
 		Input::UpdateMouseDeltaFromCenter();
 
-		p.Update();
-		if (p.IsAttackTriggered()) {
-			e.AttackEnemies(p.GetAttackArea());
+		if (waveBattle)
+		{
+			const bool wasAlive = p.IsAlive();
+			if (wasAlive) p.Update();
+			else if (!waveGameOver && waveBattle->baseHP && waveBattle->baseHP() > 0)
+			{
+				waveRespawnTimer -= waveDelta;
+				if (waveRespawnTimer <= 0.0f && waveBattle->respawnPlayer) waveBattle->respawnPlayer(p);
+			}
+			if (waveBattle->update) waveBattle->update(waveDelta, p);
+			if (wasAlive && !p.IsAlive()) waveRespawnTimer = 5.0f;
+			if (waveBattle->gameOver && waveBattle->gameOver()) waveGameOver = true;
+			if (waveGameOver)
+			{
+				timer.Pause();
+				if (Input::IsKeyTrigger(KEY_INPUT_RETURN) || Input::IsKeyTrigger(KEY_INPUT_ESCAPE))
+				{ if (waveBattle->returnToPreparation) waveBattle->returnToPreparation(manager); return; }
+			}
+			else if (waveBattle->finished && waveBattle->finished())
+			{ if (waveBattle->returnToPreparation) waveBattle->returnToPreparation(manager); return; }
 		}
-		e.Update(p.GetPosition(), &p);
+		else
+		{
+			p.Update();
+			if (p.IsAttackTriggered()) e.AttackEnemies(p.GetAttackArea());
+			e.Update(p.GetPosition(), &p);
+		}
 		c.Update();
 		UpdateGameMap();
 
@@ -907,7 +988,7 @@ void Game::Update(SceneManager& manager) {
 		}
 		
 		// 2026-06-02: ライフが尽きた時にゲームを終わらせるため追加。
-		if (!p.IsAlive())
+		if (!waveBattle && !p.IsAlive())
 		{
 			timer.Pause();
 			manager.ChangeScene(make_unique<Result>(timer.Elapsed(), launchMode, GameResult::Lose), make_unique<Fade>());
@@ -916,7 +997,7 @@ void Game::Update(SceneManager& manager) {
 
 		// 2026-06-02: 鍵または収集条件を満たした時だけゴールできるよう追加。
 		// 6/19 変更
-		if (IsGoal())
+		if (!waveBattle && IsGoal())
 		{
 			timer.Pause();
 			manager.ChangeScene(make_unique<Result>(timer.Elapsed(), launchMode, GameResult::Win), make_unique<Goal>());
@@ -951,7 +1032,9 @@ void Game::Update(SceneManager& manager) {
 
 			if (goTitle) {
 				manager.GetSoundManager().Play("confirm");
-				if (launchMode == GameLaunchMode::EditorTestPlay)
+				if (waveBattle && waveBattle->returnToPreparation)
+					waveBattle->returnToPreparation(manager);
+				else if (launchMode == GameLaunchMode::EditorTestPlay)
 					manager.ChangeScene(make_unique<Create>(), make_unique<Slide>());
 				else
 					manager.ChangeScene(make_unique<Title>(), make_unique<Slide>());
@@ -1313,10 +1396,12 @@ void Create::Update(SceneManager& manager) {
 		if (IsEditorSaveInputActive()) {
 			return;
 		}
+		/* Legacy START/GOAL validation kept commented out as requested.
 		if (!IsEditorMapStartGoalOnFloor()) {
 			playMapFloorWarning = true;
 			return;
 		}
+		*/
 		if (IsEditorMapDirty()) {
 			SaveMap();
 		}

@@ -18,6 +18,21 @@ void Player::Init() {
     SetJob(JobType::Warrior);
 }
 
+void Player::Init(VECTOR startPosition, int layer) {
+    Init();
+    pos = startPosition;
+    m_layer = layer;
+}
+
+void Player::Respawn(VECTOR startPosition, int layer) {
+    pos = startPosition;
+    m_layer = layer;
+    m_hp = m_maxHp;
+    m_isNomalAttacking = false;
+    m_attackTriggered = false;
+    m_attackTimer.Stop();
+}
+
 void Player::Update() {
     m_attackTriggered = false;
     m_isMoving = false;
