@@ -5,15 +5,21 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
 #include <queue>
 #include <utility>
 
 namespace
 {
-// Keep the movement footprint inside one tile so large visual models can still leave edge spawns.
+// 移動範囲を1タイル以内に保ち、大きいモデルでも端の出現位置から移動できるようにする。
 float EnemyMovementRadius(float size)
 {
     return (std::min)(80.0f * size, BLOCK_SIZE * 0.45f);
+}
+
+float EnemyHurtboxRadius(float size)
+{
+    return 80.0f * (std::max)(0.0f, size) * 1.25f;
 }
 }
 
@@ -41,22 +47,23 @@ void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, i
 
 void WavePlayback::Stop()
 {
-	settings = nullptr;
-	queues.clear();
-	enemies.clear();
-	turretCooldowns.clear();
-	turretFacingAngles.clear();
-	bullets.clear();
-	currentWave = 0;
-	baseLayer = 0;
-	baseX = 0;
-	baseZ = 0;
-	totalCount = 0;
-	pendingCount = 0;
-	aliveCount = 0;
-	defeatedCount = 0;
-	elapsed = 0.0f;
-	active = false;
+    settings = nullptr;
+    queues.clear();
+    bulletManager.Clear();
+    enemies.clear();
+    enemyManager.Clear();
+    turretCooldowns.clear();
+    turretFacingAngles.clear();
+    currentWave = 0;
+    baseLayer = 0;
+    baseX = 0;
+    baseZ = 0;
+    totalCount = 0;
+    pendingCount = 0;
+    aliveCount = 0;
+    defeatedCount = 0;
+    elapsed = 0.0f;
+    active = false;
 }
 
 std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, int layer, float radius) const
@@ -70,7 +77,7 @@ std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, 
             return false;
         if (Map::CanStand(Map::CellToWorldCenter(x), Map::CellToWorldCenter(z), radius, layer))
             return true;
-        // The goal may be the base event tile; allow that marker while still rejecting solid obstacles.
+        // ゴールが拠点イベントのマスなら通行を許可する。ただし、固体障害物がある場合は許可しない。
         return x == baseX && z == baseZ && Map::WallMapA[layer][z][x] < 0 && Map::WallMapB[layer][z][x] < 0 &&
                Map::CornerMap[layer][z][x] < 0 && Map::DecoMap[layer][z][x] < 0 && Map::CollisionMap[layer][z][x] < 0 &&
                Map::CollisionEdgeMap[layer][z][x] <= 0;
@@ -133,9 +140,9 @@ void WavePlayback::SpawnDueEnemies()
 				const VECTOR spawnPosition = VGet(Map::CellToWorldCenter(queue.definition.x),
 				                                  queue.definition.layer * BLOCK_SIZE + 8,
 				                                  Map::CellToWorldCenter(queue.definition.z));
-				enemy.combat = std::make_unique<EnemyMelee>(0.0f, definition->hp);
-				enemy.combat->Init(spawnPosition);
+				enemy.combat = enemyManager.SpawnMelee(spawnPosition, 0.0f, definition->hp, (std::max)(1, definition->damage));
 				enemy.combat->SetRadius(EnemyMovementRadius(definition->size));
+				enemy.combat->SetHurtboxRadius(EnemyHurtboxRadius(definition->size));
 				enemy.path = queue.path;
 				enemy.pathIndex = 0;
 				enemies.push_back(std::move(enemy));
@@ -152,29 +159,38 @@ void WavePlayback::SpawnDueEnemies()
 
 void WavePlayback::ApplyPlayerAttack(const Player& player, Build& build)
 {
-	if (!player.IsAlive() || !player.IsAttackTriggered())
-		return;
-	const auto& attack = player.GetAttackData();
-	if (attack.power <= 0)
-		return;
-	for (auto& enemy : enemies)
-	{
-		if (!enemy.combat->IsActive() || static_cast<int>(enemy.combat->GetPosition().y / BLOCK_SIZE) != player.GetLayer())
-			continue;
-		if (!enemy.combat->IsHitBy(attack))
-			continue;
-		// Reuse the normal Enemy::ApplyHit damage and hit-reaction behavior.
-		enemy.combat->ApplyHit(attack);
-		if (!enemy.combat->IsAlive())
-		{
-			enemy.combat->Update();
-			--aliveCount;
-			++defeatedCount;
-			build.AddReward(enemy.definition.reward);
-		}
-	}
-}
+    if (!player.IsAlive() || !player.IsAttackTriggered())
+        return;
+    const AttackData* attack = nullptr;
+    switch (player.GetTriggeredAttackType())
+    {
+    case PlayerAttackType::Normal:
+        attack = &player.GetNormalAttackData();
+        break;
+    case PlayerAttackType::Skill1:
+        attack = &player.GetSkill1Data();
+        break;
+    case PlayerAttackType::Skill2:
+        attack = &player.GetSkill2Data();
+        break;
+    case PlayerAttackType::None:
+        return;
+    }
+    if (!attack || attack->power <= 0)
+        return;
 
+    // 通常の敵管理処理を使い、同じ対象判定とダメージ適用を行う。
+    enemyManager.AttackEnemies(*attack, player.GetLayer());
+    for (auto& enemy : enemies)
+    {
+        if (!enemy.combat->IsActive() || enemy.combat->IsAlive())
+            continue;
+        enemy.combat->Update();
+        --aliveCount;
+        ++defeatedCount;
+        build.AddReward(enemy.definition.reward);
+    }
+}
 void WavePlayback::UpdateTurrets(float seconds, Build& build)
 {
 	const auto& objects = build.Objects();
@@ -218,26 +234,37 @@ void WavePlayback::UpdateTurrets(float seconds, Build& build)
 			? Map::modelHandles[definition->modelId] : -1;
 		const VECTOR muzzle = ObjectDraw::TurretMuzzlePosition(modelHandle, center, turretFacingAngles[i]);
 		const VECTOR targetPosition = VAdd(target->combat->GetPosition(), VGet(0.0f, 100.0f * target->definition.size, 0.0f));
-		bullets.push_back(std::make_unique<TurretBullet>(muzzle, targetPosition, baseLayer));
-		target->combat->Damage(definition->damage);
+		EnemyMelee* targetCombat = target->combat;
+		const int damage = definition->damage;
+		const int reward = target->definition.reward;
+		bulletManager.Spawn(std::make_unique<TurretBullet>(muzzle, targetPosition, baseLayer),
+		                   [this, targetCombat, damage, reward, &build](const Bullet&)
+		                   {
+			                   if (!targetCombat || !targetCombat->IsActive() || !targetCombat->IsAlive())
+				                   return;
+			                   targetCombat->Damage(damage);
+			                   if (!targetCombat->IsAlive())
+			                   {
+				                   targetCombat->Deactivate();
+				                   --aliveCount;
+				                   ++defeatedCount;
+				                   build.AddReward(reward);
+			                   }
+		                   });
 		turretCooldowns[i] = 0.8f;
-		if (!target->combat->IsAlive())
-		{
-			target->combat->Deactivate();
-			--aliveCount;
-			++defeatedCount;
-			build.AddReward(target->definition.reward);
-		}
 	}
 }
 
 void WavePlayback::MoveEnemies(float seconds, Build& build)
 {
-    for (auto& enemy : enemies)
+    enemyManager.UpdateCustom([&](Enemy& managedEnemy, std::size_t enemyIndex)
     {
-        if (!enemy.combat->IsActive() || enemy.path.empty())
-            continue;
-        const VECTOR position = enemy.combat->GetPosition();
+        if (enemyIndex >= enemies.size())
+            return;
+        auto& enemy = enemies[enemyIndex];
+        if (enemy.path.empty())
+            return;
+        const VECTOR position = managedEnemy.GetPosition();
         while (enemy.pathIndex + 1 < enemy.path.size())
         {
             const auto& nextWaypoint = enemy.path[enemy.pathIndex + 1];
@@ -255,19 +282,17 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
             target = VGet(Map::CellToWorldCenter(waypoint.first), position.y, Map::CellToWorldCenter(waypoint.second));
             stopDistance = 0.0f;
         }
-        enemy.combat->SetTargetPosition(target);
-        enemy.combat->SetMoveStopDistance(stopDistance);
-        enemy.combat->SetMoveSpeed((std::max)(0.0f, enemy.definition.speed) * seconds);
-        // Follow a grid route through standable cells instead of steering through walls.
-        enemy.combat->Update();
-    }
+        managedEnemy.SetTargetPosition(target);
+        managedEnemy.SetMoveStopDistance(stopDistance);
+        managedEnemy.SetMoveSpeed((std::max)(0.0f, enemy.definition.speed) * seconds);
+        // 通行可能なマスを結ぶ経路に沿って進み、壁を突き抜けないようにする。
+        managedEnemy.Update();
+    });
 
     std::vector<VECTOR> positionsBeforeSeparation(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i)
         positionsBeforeSeparation[i] = enemies[i].combat->GetPosition();
-    for (size_t i = 0; i < enemies.size(); ++i)
-        for (size_t j = i + 1; j < enemies.size(); ++j)
-            ResolveEnemyRepulsion(*enemies[i].combat, *enemies[j].combat);
+    enemyManager.ResolveEnemyCollision();
     for (size_t i = 0; i < enemies.size(); ++i)
     {
         auto& enemy = enemies[i];
@@ -294,7 +319,6 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
         }
     }
 }
-
 void WavePlayback::ApplyEnemyContact(float seconds, Player& player)
 {
     const VECTOR playerPosition = player.GetPosition();
@@ -308,7 +332,9 @@ void WavePlayback::ApplyEnemyContact(float seconds, Player& player)
         const VECTOR delta = VSub(enemy.combat->GetPosition(), playerPosition);
         if (VSize(delta) <= 180.0f)
         {
-            player.Damage((std::max)(1, enemy.definition.damage));
+            enemy.combat->SetTarget(&player);
+            enemy.combat->Attack();
+            enemy.combat->SetTarget(nullptr);
             enemy.attackCooldown = 1.0f;
         }
     }
@@ -319,11 +345,7 @@ void WavePlayback::Update(float seconds, Player& player, Build& build)
 	if (!active || !std::isfinite(seconds))
 		return;
 	seconds = (std::max)(0.0f, (std::min)(seconds, 0.1f));
-	for (auto& bullet : bullets)
-		bullet->Update(seconds);
-	bullets.erase(std::remove_if(bullets.begin(), bullets.end(),
-	                             [](const std::unique_ptr<Bullet>& bullet) { return !bullet->IsActive(); }),
-	              bullets.end());
+	bulletManager.Update(seconds);
 	elapsed += seconds;
 	SpawnDueEnemies();
 	ApplyPlayerAttack(player, build);
@@ -392,9 +414,7 @@ void WavePlayback::Draw(int visibleLayer) const
 	for (const auto& enemy : enemies)
 		if (enemy.combat->IsActive() && static_cast<int>(enemy.combat->GetPosition().y / BLOCK_SIZE) == visibleLayer)
 			DrawEnemy(enemy);
-	for (const auto& bullet : bullets)
-		if (bullet->Layer() == visibleLayer)
-			bullet->Draw();
+	bulletManager.Draw(visibleLayer);
 	SetLightEnable(lighting);
 	SetUseLighting(TRUE);
 }

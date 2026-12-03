@@ -96,6 +96,9 @@ bool Input::IsActionTrigger(Action action) {
     case Action::Skill2:
         return IsKeyTrigger(config.KeySkill2)
             || IsPadTrigger(config.PadSkill2);
+    case Action::LockOn:
+        return IsKeyTrigger(config.KeyLockOn)
+            || IsPadTrigger(config.PadLockOn);
     }
 
     return false;

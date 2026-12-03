@@ -129,107 +129,24 @@ static void DrawGameFloorBlockBase(int x, int y, int z, float topOffset, float h
         TRUE
     );
 }
-static void DrawGameClimbHintEdge(int x, int y, int z, int dir)
-{
-    // 2026-07-21: 上層へ行ける場所は黄色い印ではなく、はしごモデルだけで表示する。
-    int dx = 0;
-    int dz = 0;
-    GetClimbHintDirOffset(dir, dx, dz);
 
-    VECTOR pos = VGet(
-        CellToWorldCenter(x) + dx * BLOCK_SIZE * 0.42f,
-        y * BLOCK_SIZE + GetLowPlatformTopOffset(),
-        CellToWorldCenter(z) + dz * BLOCK_SIZE * 0.42f
-    );
 
-    DrawModelById(30, pos, dir);
-}
 
-static void DrawGameClimbDownHintEdge(int x, int y, int z, int dir)
-{
-    // 2026-07-16: 上層床側にも、下の0.5床へ降りられる方向を床の縁マークで示す。
-    float left = x * BLOCK_SIZE;
-    float right = (x + 1) * BLOCK_SIZE;
-    float front = z * BLOCK_SIZE;
-    float back = (z + 1) * BLOCK_SIZE;
-    float topY = y * BLOCK_SIZE + 4.0f;
-
-    float inset = BLOCK_SIZE * 0.28f;
-    float strip = BLOCK_SIZE * 0.07f;
-    float x1 = left + inset;
-    float x2 = right - inset;
-    float z1 = front + inset;
-    float z2 = back - inset;
-
-    switch (dir & 3)
-    {
-    case 0:
-        z1 = front + strip;
-        z2 = front + strip * 2.0f;
-        break;
-    case 1:
-        x1 = right - strip * 2.0f;
-        x2 = right - strip;
-        break;
-    case 2:
-        z1 = back - strip * 2.0f;
-        z2 = back - strip;
-        break;
-    case 3:
-        x1 = left + strip;
-        x2 = left + strip * 2.0f;
-        break;
-    }
-
-    DrawCube3D(
-        VGet(x1, topY, z1),
-        VGet(x2, topY + 5.0f, z2),
-        GetColor(255, 150, 70),
-        GetColor(125, 54, 25),
-        TRUE
-    );
-}
-
-static void DrawGameClimbHints(int x, int y, int z)
-{
-    for (int dir = 0; dir < 4; dir++)
-    {
-        if (IsClimbHintDirection(y, z, x, dir))
-            DrawGameClimbHintEdge(x, y, z, dir);
-    }
-}
-
-static void DrawGameClimbDownHints(int x, int y, int z)
-{
-    for (int dir = 0; dir < 4; dir++)
-    {
-        if (IsClimbDownHintDirection(y, z, x, dir))
-            DrawGameClimbDownHintEdge(x, y, z, dir);
-    }
-}
 
 void DrawGameMap()
 {
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);
 
-    int fadeHalf = GAME_LAYER_FADE_FRAMES / 2;
-    int drawLayer = gameDrawLayer;
-    if (gameLayerFadeFrame >= fadeHalf && gameLayerFadeFrame > 0)
-        drawLayer = gameLayerFadeNextLayer;
-
-    for (int y = 0; y < BLOCK_NUM_Y; y++)
+    for (int y = 0; y < 1; y++)
     {
         // 2026-07-16: 階段機能はいったん使わないため、描画も現在層だけに戻す。
-        bool drawFullLayer = (y == drawLayer);
-        if (!drawFullLayer)
-            continue;
 
         for (int z = 0; z < BLOCK_NUM_Z; z++)
         {
             for (int x = 0; x < BLOCK_NUM_X; x++)
             {
-                if (drawFullLayer && GameFloorMap[y][z][x] >= 0)
+                if (GameFloorMap[y][z][x] >= 0)
                 {
                     DrawGameFloorBlockBase(x, y, z, 0.0f, BLOCK_SIZE * 0.22f, GetGamePlacedDrawColor(GameFloorColorMap[y][z][x], GetColor(82, 72, 58)), GetColor(38, 32, 26));
                     DrawModelById(
@@ -238,10 +155,9 @@ void DrawGameMap()
                         GameFloorRot[y][z][x],
                         GameFloorColorMap[y][z][x]
                     );
-                    DrawGameClimbDownHints(x, y, z);
                 }
 
-                if (drawFullLayer && GameWallMapA[y][z][x] >= 0)
+                if (GameWallMapA[y][z][x] >= 0)
                 {
                     DrawLitModelById(
                         GameWallMapA[y][z][x],
@@ -251,7 +167,7 @@ void DrawGameMap()
                     );
                 }
 
-                if (drawFullLayer && GameWallMapB[y][z][x] >= 0)
+                if (GameWallMapB[y][z][x] >= 0)
                 {
                     DrawLitModelById(
                         GameWallMapB[y][z][x],
@@ -261,7 +177,7 @@ void DrawGameMap()
                     );
                 }
 
-                if (drawFullLayer && GameCornerMap[y][z][x] >= 0)
+                if (GameCornerMap[y][z][x] >= 0)
                 {
                     DrawLitModelById(
                         GameCornerMap[y][z][x],
@@ -271,7 +187,7 @@ void DrawGameMap()
                     );
                 }
 
-                if (drawFullLayer && GameDecoMap[y][z][x] >= 0)
+                if (GameDecoMap[y][z][x] >= 0)
                 {
                     DrawModelById(
                         GameDecoMap[y][z][x],
@@ -284,59 +200,16 @@ void DrawGameMap()
                     {
                         // 2026-07-22: 段差6はモデルを描いた後に半ブロック箱を重ね、画像のような足場面を前面に出す。
                         DrawGameFloorBlockBase(x, y, z, BLOCK_SIZE * 0.5f, BLOCK_SIZE * 0.5f, GetGamePlacedDrawColor(GameDecoColorMap[y][z][x], GetColor(90, 80, 62)), GetColor(42, 35, 27));
-                        DrawGameClimbHints(x, y, z);
                     }
                 }
             }
         }
     }
-    /*debug用
-    DrawFormatString(
-        20,
-        120,
-        GetColor(255, 255, 255),
-        "LoadedLayer:%d",
-        gameLoadedLayer
-    );
-    */
+
     // 2026-07-22: プレイ画面左上に出していたMap/Start/Goal座標のデバッグ文字は提出用に表示しない。
 
 }
 
-void DrawGameLayerFadeOverlay()
-{
-    if (gameLayerFadeFrame <= 0)
-        return;
-
-    int fadeHalf = GAME_LAYER_FADE_FRAMES / 2;
-    int alpha = 0;
-    if (gameLayerFadeFrame < fadeHalf)
-    {
-        alpha = gameLayerFadeFrame * 255 / fadeHalf;
-    }
-    else
-    {
-        alpha = (GAME_LAYER_FADE_FRAMES - gameLayerFadeFrame) * 255 / (GAME_LAYER_FADE_FRAMES - fadeHalf);
-        gameDrawLayer = gameLayerFadeNextLayer;
-    }
-
-    if (alpha < 0) alpha = 0;
-    if (alpha > 255) alpha = 255;
-
-    int screenW = 0;
-    int screenH = 0;
-    GetDrawScreenSize(&screenW, &screenH);
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, alpha);
-    DrawBox(0, 0, screenW, screenH, GetColor(0, 0, 0), TRUE);
-    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-
-    gameLayerFadeFrame++;
-    if (gameLayerFadeFrame > GAME_LAYER_FADE_FRAMES)
-    {
-        gameLayerFadeFrame = 0;
-        gameDrawLayer = gameLayerFadeNextLayer;
-    }
-}
 
 #include "MapLoaderMiniMap.inl"
 

@@ -15,7 +15,6 @@ static int gameObjectPickupTotal = 0;
 static float playerDamageCooldown = 0.0f;
 // 2026-07-01: 結合前のチェックポイント復帰状態を戻し、デンジャー死亡後の復帰先を保持する。
 static bool gameCheckpointActivated = false;
-static int gameCheckpointLayer = 0;
 static int gameCheckpointX = 0;
 static int gameCheckpointZ = 0;
 // 2026-07-03: チェックポイントを専用MV1モデルで描画するためのハンドル。
@@ -25,12 +24,12 @@ static int openDoorModelHandle = -1;
 // 2026-07-21: トラップ発動後にindicatorからスパイクモデルへ切り替えるため、発動後モデルを専用に読む。
 static int triggeredTrapModelHandle = -1;
 
-static VECTOR GetEventWorldPosition(int layer, int x, int z)
+static VECTOR GetEventWorldPosition(int x, int z)
 {
     // 2026-06-02: EVENTのセル座標を、描画と接触判定で使うワールド座標へ変換するため追加。
     return VGet(
         CellToWorldCenter(x),
-        layer * BLOCK_SIZE + 80.0f,
+        80.0f,
         CellToWorldCenter(z)
     );
 }
@@ -151,12 +150,12 @@ static void ApplyLockedDoorDrawOffset(VECTOR& modelPos, int rot)
     }
 }
 
-static void DrawGameEventModelHandle(int modelHandle, int layer, int x, int z, int rot, bool adjustLockedDoor)
+static void DrawGameEventModelHandle(int modelHandle, int x, int z, int rot, bool adjustLockedDoor)
 {
     // 2026-07-21: 閉じ扉/開き扉の両方を同じ座標と回転で描けるよう、EVENTモデル描画を共通化する。
     VECTOR modelPos = VGet(
         CellToWorldCenter(x),
-        layer * BLOCK_SIZE + 8.0f,
+        8.0f,
         CellToWorldCenter(z)
     );
     if (adjustLockedDoor)
@@ -168,21 +167,15 @@ static void DrawGameEventModelHandle(int modelHandle, int layer, int x, int z, i
     DrawModelWithoutLighting(modelHandle);
 }
 
-static bool DrawConfiguredGameEventModel(int eventId, int layer, int x, int z, int rot)
+static bool DrawConfiguredGameEventModel(int eventId, int x, int z, int rot)
 {
     int modelId = GetGameEventModelId(eventId);
     if (modelId < 0 || modelId >= MODEL_MAX || gameModelHandles[modelId] == -1)
         return false;
 
     // 2026-07-06: model_config.csvでEVENTにモデルが設定されていれば、ゲーム中も同じ見た目で描く。
-    DrawGameEventModelHandle(gameModelHandles[modelId], layer, x, z, rot, eventId == GAME_EVENT_LOCKED_DOOR);
+    DrawGameEventModelHandle(gameModelHandles[modelId], x, z, rot, eventId == GAME_EVENT_LOCKED_DOOR);
     return true;
-}
-
-static bool IsSameLayerAsPlayer(int layer, VECTOR playerPos)
-{
-    // 2026-06-17: class化後も別階層のギミックに触れた扱いにならないよう、階層判定を共通化するため追加。
-    return layer == GetMapLayerFromWorldY(playerPos.y + BLOCK_SIZE * 0.5f);
 }
 
 static bool CanDamagePlayer()
@@ -205,8 +198,8 @@ static void DamagePlayer(bool& playerDamaged)
 class GameObjectBase
 {
 public:
-    GameObjectBase(int eventId, int objectLayer, int mapX, int mapZ)
-        : id(eventId), layer(objectLayer), x(mapX), z(mapZ), rot(0), active(true)
+    GameObjectBase(int eventId, int mapX, int mapZ)
+        : id(eventId), x(mapX), z(mapZ), rot(0), active(true)
     {
     }
 
@@ -214,7 +207,7 @@ public:
     {
     }
 
-    virtual void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) = 0;
+    virtual void Update(VECTOR playerPos, bool& playerDamaged) = 0;
     virtual void Draw() const = 0;
 
     bool IsActive() const
@@ -228,11 +221,6 @@ public:
         return GetPosition();
     }
 
-    int GetLayer() const
-    {
-        // 2026-06-17: class外の処理が階層だけを安全に読むため追加。
-        return layer;
-    }
 
     int GetId() const
     {
@@ -261,20 +249,16 @@ public:
 protected:
     VECTOR GetPosition() const
     {
-        return GetEventWorldPosition(layer, x, z);
+        return GetEventWorldPosition(x, z);
     }
 
     bool IsNearPlayer(VECTOR playerPos, float radius) const
     {
         // 2026-06-17: 各classが同じ接触判定を使えるよう、基底classにまとめるため追加。
-        if (!IsSameLayerAsPlayer(layer, playerPos))
-            return false;
-
         return DistanceXZ(GetPosition(), playerPos) <= radius;
     }
 
     int id;
-    int layer;
     int x;
     int z;
     // 2026-07-21: EVENTモデルをCSVで保存した向きのまま描画するため、各ギミックが回転値を持つ。
@@ -286,18 +270,18 @@ protected:
 class VisualEventObject : public GameObjectBase
 {
 public:
-    VisualEventObject(int eventId, int objectLayer, int mapX, int mapZ)
-        : GameObjectBase(eventId, objectLayer, mapX, mapZ)
+    VisualEventObject(int eventId, int mapX, int mapZ)
+        : GameObjectBase(eventId, mapX, mapZ)
     {
     }
 
-    void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) override
+    void Update(VECTOR playerPos, bool& playerDamaged) override
     {
     }
 
     void Draw() const override
     {
-        DrawConfiguredGameEventModel(id, layer, x, z, rot);
+        DrawConfiguredGameEventModel(id, x, z, rot);
     }
 };
 
@@ -305,12 +289,12 @@ public:
 class PickupObject : public GameObjectBase
 {
 public:
-    PickupObject(int objectLayer, int mapX, int mapZ)
-        : GameObjectBase(GAME_EVENT_PICKUP, objectLayer, mapX, mapZ)
+    PickupObject(int mapX, int mapZ)
+        : GameObjectBase(GAME_EVENT_PICKUP, mapX, mapZ)
     {
     }
 
-    void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) override;
+    void Update(VECTOR playerPos, bool& playerDamaged) override;
     void Draw() const override;
 };
 
@@ -318,12 +302,12 @@ public:
 class HazardObject : public GameObjectBase
 {
 public:
-    HazardObject(int objectLayer, int mapX, int mapZ)
-        : GameObjectBase(GAME_EVENT_HAZARD, objectLayer, mapX, mapZ), triggered(false)
+    HazardObject(int mapX, int mapZ)
+        : GameObjectBase(GAME_EVENT_HAZARD, mapX, mapZ), triggered(false)
     {
     }
 
-    void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) override;
+    void Update(VECTOR playerPos, bool& playerDamaged) override;
     void Draw() const override;
 
 private:
@@ -335,12 +319,12 @@ private:
 class KeyObject : public GameObjectBase
 {
 public:
-    KeyObject(int objectLayer, int mapX, int mapZ)
-        : GameObjectBase(GAME_EVENT_KEY, objectLayer, mapX, mapZ)
+    KeyObject(int mapX, int mapZ)
+        : GameObjectBase(GAME_EVENT_KEY, mapX, mapZ)
     {
     }
 
-    void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) override;
+    void Update(VECTOR playerPos, bool& playerDamaged) override;
     void Draw() const override;
 };
 
@@ -348,12 +332,12 @@ public:
 class LockedDoorObject : public GameObjectBase
 {
 public:
-    LockedDoorObject(int objectLayer, int mapX, int mapZ)
-        : GameObjectBase(GAME_EVENT_LOCKED_DOOR, objectLayer, mapX, mapZ), opened(false)
+    LockedDoorObject(int mapX, int mapZ)
+        : GameObjectBase(GAME_EVENT_LOCKED_DOOR, mapX, mapZ), opened(false)
     {
     }
 
-    void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) override;
+    void Update(VECTOR playerPos, bool& playerDamaged) override;
     void Draw() const override;
     bool BlocksMovement() const override;
 
@@ -366,40 +350,40 @@ private:
 class CheckpointObject : public GameObjectBase
 {
 public:
-    CheckpointObject(int objectLayer, int mapX, int mapZ)
-        : GameObjectBase(GAME_EVENT_CHECKPOINT, objectLayer, mapX, mapZ)
+    CheckpointObject(int mapX, int mapZ)
+        : GameObjectBase(GAME_EVENT_CHECKPOINT, mapX, mapZ)
     {
     }
 
-    void Update(VECTOR playerPos, int playerLayer, bool& playerDamaged) override;
+    void Update(VECTOR playerPos, bool& playerDamaged) override;
     void Draw() const override;
 };
 
 // 2026-06-17: 種類ごとのclassを同じ配列で扱うため、ポリモーフィズム用のunique_ptrで保持するよう追加。
 static vector<unique_ptr<GameObjectBase>> gameObjects;
 
-static unique_ptr<GameObjectBase> CreateGameObjectFromEvent(int id, int layer, int x, int z)
+static unique_ptr<GameObjectBase> CreateGameObjectFromEvent(int id, int x, int z)
 {
     // 2026-06-17: EVENT IDからclassを作り、InitGameObjectsの分岐を小さくするため追加。
     if (id == GAME_EVENT_START || id == GAME_EVENT_GOAL)
-        return unique_ptr<GameObjectBase>(new VisualEventObject(id, layer, x, z));
+        return unique_ptr<GameObjectBase>(new VisualEventObject(id, x, z));
     if (id == GAME_EVENT_PICKUP)
-        return unique_ptr<GameObjectBase>(new PickupObject(layer, x, z));
+        return unique_ptr<GameObjectBase>(new PickupObject(x, z));
     if (id == GAME_EVENT_HAZARD)
-        return unique_ptr<GameObjectBase>(new HazardObject(layer, x, z));
+        return unique_ptr<GameObjectBase>(new HazardObject(x, z));
     if (id == GAME_EVENT_KEY)
-        return unique_ptr<GameObjectBase>(new KeyObject(layer, x, z));
+        return unique_ptr<GameObjectBase>(new KeyObject(x, z));
     if (id == GAME_EVENT_LOCKED_DOOR)
-        return unique_ptr<GameObjectBase>(new LockedDoorObject(layer, x, z));
+        return unique_ptr<GameObjectBase>(new LockedDoorObject(x, z));
 
     // 2026-07-01: EVENT ID 7を無視せず、チェックポイントとして生成する。
     if (id == GAME_EVENT_CHECKPOINT)
-        return unique_ptr<GameObjectBase>(new CheckpointObject(layer, x, z));
+        return unique_ptr<GameObjectBase>(new CheckpointObject(x, z));
 
     return unique_ptr<GameObjectBase>();
 }
 
-void PickupObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged)
+void PickupObject::Update(VECTOR playerPos, bool& playerDamaged)
 {
     if (IsNearPlayer(playerPos, 115.0f))
     {
@@ -410,17 +394,14 @@ void PickupObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged
 
 void PickupObject::Draw() const
 {
-    if (DrawConfiguredGameEventModel(id, layer, x, z, rot))
+    if (DrawConfiguredGameEventModel(id, x, z, rot))
         return;
 
     // 2026-07-21: モデル未設定時の仮表示を出さず、登録モデルだけを見せる。
 }
 
-void HazardObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged)
+void HazardObject::Update(VECTOR playerPos, bool& playerDamaged)
 {
-    if (playerLayer != layer)
-        return;
-
     float left = x * BLOCK_SIZE;
     float right = (x + 1) * BLOCK_SIZE;
     float front = z * BLOCK_SIZE;
@@ -443,18 +424,18 @@ void HazardObject::Draw() const
         if (triggeredTrapModelHandle != -1)
         {
             // 2026-07-21: 発動後はindicator-special-crossではなくトラップ本体モデルを表示する。
-            DrawGameEventModelHandle(triggeredTrapModelHandle, layer, x, z, rot, false);
+            DrawGameEventModelHandle(triggeredTrapModelHandle, x, z, rot, false);
         }
         return;
     }
 
-    if (DrawConfiguredGameEventModel(id, layer, x, z, rot))
+    if (DrawConfiguredGameEventModel(id, x, z, rot))
         return;
 
     // 2026-07-21: モデル未設定時の仮表示を出さず、登録モデルだけを見せる。
 }
 
-void KeyObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged)
+void KeyObject::Update(VECTOR playerPos, bool& playerDamaged)
 {
     if (IsNearPlayer(playerPos, 115.0f))
     {
@@ -465,18 +446,15 @@ void KeyObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged)
 
 void KeyObject::Draw() const
 {
-    if (DrawConfiguredGameEventModel(id, layer, x, z, rot))
+    if (DrawConfiguredGameEventModel(id, x, z, rot))
         return;
 
     // 2026-07-21: 鍵モデルを使うため、仮表示の黄色い丸と線は出さない。
 }
 
-void LockedDoorObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged)
+void LockedDoorObject::Update(VECTOR playerPos, bool& playerDamaged)
 {
     if (opened)
-        return;
-
-    if (playerLayer != layer)
         return;
 
     if (!HitLockedDoorWallLine(x, z, rot, playerPos.x, playerPos.z, 40.0f))
@@ -499,11 +477,11 @@ void LockedDoorObject::Draw() const
     if (opened && openDoorModelHandle != -1)
     {
         // 2026-07-21: 開錠後は消さず、開いた扉モデルを同じマス・同じ向きで描画する。
-        DrawGameEventModelHandle(openDoorModelHandle, layer, x, z, rot, true);
+        DrawGameEventModelHandle(openDoorModelHandle, x, z, rot, true);
         return;
     }
 
-    if (DrawConfiguredGameEventModel(id, layer, x, z, rot))
+    if (DrawConfiguredGameEventModel(id, x, z, rot))
         return;
 
     // 2026-07-21: 鍵扉もモデル未設定時の紫の仮表示を出さず、登録モデルだけを見せる。
@@ -515,27 +493,26 @@ bool LockedDoorObject::BlocksMovement() const
     return active && !opened;
 }
 
-void CheckpointObject::Update(VECTOR playerPos, int playerLayer, bool& playerDamaged)
+void CheckpointObject::Update(VECTOR playerPos, bool& playerDamaged)
 {
     // 2026-07-01: プレイヤーが触れた地点を、次にダメージを受けた時の復帰地点として保持する。
     if (!IsNearPlayer(playerPos, 130.0f))
         return;
 
     gameCheckpointActivated = true;
-    gameCheckpointLayer = layer;
     gameCheckpointX = x;
     gameCheckpointZ = z;
 }
 
 void CheckpointObject::Draw() const
 {
-    if (DrawConfiguredGameEventModel(id, layer, x, z, rot))
+    if (DrawConfiguredGameEventModel(id, x, z, rot))
         return;
 
     // 2026-07-21: チェックポイント判定と旗の位置を合わせるため、通常EVENTと同じマス中央描画に統一する。
     if (checkpointModelHandle != -1)
     {
-        DrawGameEventModelHandle(checkpointModelHandle, layer, x, z, rot, false);
+        DrawGameEventModelHandle(checkpointModelHandle, x, z, rot, false);
     }
 }
 
@@ -588,13 +565,11 @@ void InitGameObjects()
     bool hasStartEventObject = false;
     bool hasGoalEventObject = false;
 
-    for (int y = 0; y < BLOCK_NUM_Y; y++)
-    {
-        for (int z = 0; z < BLOCK_NUM_Z; z++)
+    for (int z = 0; z < BLOCK_NUM_Z; z++)
         {
             for (int x = 0; x < BLOCK_NUM_X; x++)
             {
-                int id = GameEventMap[y][z][x];
+                int id = GameEventMap[0][z][x];
                 if (id < 0)
                     continue;
 
@@ -603,11 +578,11 @@ void InitGameObjects()
                 else if (id == GAME_EVENT_GOAL)
                     hasGoalEventObject = true;
 
-                unique_ptr<GameObjectBase> obj = CreateGameObjectFromEvent(id, y, x, z);
+                unique_ptr<GameObjectBase> obj = CreateGameObjectFromEvent(id, x, z);
                 if (!obj)
                     continue;
 
-                obj->SetRot(GameEventRot[y][z][x]);
+                obj->SetRot(GameEventRot[0][z][x]);
                 // 2026-07-21: [EVENT]の回転列をGameObjectへ渡し、タイトルから遊んでも扉の向きを保つ。
 
                 if (id == GAME_EVENT_PICKUP)
@@ -616,16 +591,15 @@ void InitGameObjects()
                 gameObjects.push_back(move(obj));
             }
         }
-    }
 
     // 2026-07-06: 古いCSVで[EVENT]にSTART/GOAL行が無くても、座標情報から表示モデルを補完する。
     if (!hasStartEventObject)
-        gameObjects.push_back(unique_ptr<GameObjectBase>(new VisualEventObject(GAME_EVENT_START, gameStartY, gameStartX, gameStartZ)));
+        gameObjects.push_back(unique_ptr<GameObjectBase>(new VisualEventObject(GAME_EVENT_START, gameStartX, gameStartZ)));
     if (!hasGoalEventObject)
-        gameObjects.push_back(unique_ptr<GameObjectBase>(new VisualEventObject(GAME_EVENT_GOAL, gameGoalY, gameGoalX, gameGoalZ)));
+        gameObjects.push_back(unique_ptr<GameObjectBase>(new VisualEventObject(GAME_EVENT_GOAL, gameGoalX, gameGoalZ)));
 }
 
-void UpdateGameObjects(VECTOR playerPos, int playerLayer, bool& playerDamaged)
+void UpdateGameObjects(VECTOR playerPos, bool& playerDamaged)
 {
     // 2026-06-18: 各ギミックclass自身にUpdateを任せ、種類追加時に大きなif文を増やさない形へ変更。
     if (playerDamageCooldown > 0.0f)
@@ -635,12 +609,12 @@ void UpdateGameObjects(VECTOR playerPos, int playerLayer, bool& playerDamaged)
     {
         if (gameObjects[i]->IsActive())
         {
-            gameObjects[i]->Update(playerPos, playerLayer, playerDamaged);
+            gameObjects[i]->Update(playerPos, playerDamaged);
         }
     }
 }
 
-bool HitActiveLockedDoorObject(int checkLayer, float worldX, float worldZ, float radius)
+bool HitActiveLockedDoorObject(float worldX, float worldZ, float radius)
 {
     // 2026-07-21: activeな鍵扉を壁扱いにして、鍵を使って消えるまで通り抜けできないようにする。
     if (gameObjectKeyCount > 0)
@@ -652,8 +626,6 @@ bool HitActiveLockedDoorObject(int checkLayer, float worldX, float worldZ, float
     for (int i = 0; i < (int)gameObjects.size(); i++)
     {
         if (!gameObjects[i]->IsActive())
-            continue;
-        if (gameObjects[i]->GetLayer() != checkLayer)
             continue;
         if (gameObjects[i]->GetId() != GAME_EVENT_LOCKED_DOOR)
             continue;
@@ -675,10 +647,9 @@ bool HitActiveLockedDoorObject(int checkLayer, float worldX, float worldZ, float
 void DrawGameObjects()
 {
     // 2026-06-18: 各ギミックclass自身にDrawを任せ、描画色や形をclassごとに管理できるよう変更。
-    int drawLayer = GetGameDrawLayer();
     for (int i = 0; i < (int)gameObjects.size(); i++)
     {
-        if (gameObjects[i]->IsActive() && gameObjects[i]->GetLayer() == drawLayer)
+        if (gameObjects[i]->IsActive())
         {
             // 2026-07-15: マップの階層フェードに合わせ、ギミックも現在描画中の1層だけ表示する。
             gameObjects[i]->Draw();
@@ -728,7 +699,7 @@ VECTOR GetGameRespawnPosition()
     {
         return VGet(
             CellToWorldCenter(gameCheckpointX),
-            gameCheckpointLayer * BLOCK_SIZE,
+            0.0f,
             CellToWorldCenter(gameCheckpointZ)
         );
     }
@@ -740,7 +711,6 @@ void ResetGameCheckpoint()
 {
     // 2026-07-01: 別マップや次回プレイへチェックポイント状態を持ち越さない。
     gameCheckpointActivated = false;
-    gameCheckpointLayer = 0;
     gameCheckpointX = 0;
     gameCheckpointZ = 0;
 }

@@ -7,9 +7,7 @@ EnemyManager::EnemyManager() {
 }
 
 void EnemyManager::Init() {
-
-    enemies.clear();
-    pool.clear();
+    Clear();
 
     VECTOR start = GetStartPosition();
 
@@ -18,71 +16,99 @@ void EnemyManager::Init() {
     SpawnMelee(VAdd(start, VGet(0.0f, 0.0f, 200.0f)));
 }
 
-void EnemyManager::Update(VECTOR playerPos, Damageable *player) {
+void EnemyManager::Clear() {
+    enemies.clear();
+    pool.clear();
+}
 
-    for (auto& e : enemies) {
-        e->SetTarget(player);
-        e->SetTargetPosition(playerPos);
-        e->Update();
-    }
+void EnemyManager::Update(VECTOR playerPos, Damageable *player) {
+    UpdateCustom([&](Enemy& enemy, std::size_t) {
+        enemy.SetTarget(player);
+        enemy.SetTargetPosition(playerPos);
+        enemy.Update();
+    });
     ResolveEnemyCollision();
 }
 
+void EnemyManager::UpdateCustom(const std::function<void(Enemy&, std::size_t)>& update) {
+    if (!update)
+        return;
+
+    for (std::size_t i = 0; i < enemies.size(); ++i) {
+        if (enemies[i]->IsActive())
+            update(*enemies[i], i);
+    }
+}
+
 void EnemyManager::Draw() {
-    for (auto& enemy : enemies){
+    for (auto& enemy : enemies) {
         enemy->Draw();
     }
 }
-// “G“¯m‚ªd‚È‚Á‚Ä‚¢‚½‚ç—£‚·ŠÖ”
+
 void EnemyManager::ResolveEnemyCollision() {
     for (size_t i = 0; i < enemies.size(); ++i)
         for (size_t j = i + 1; j < enemies.size(); ++j)
             ResolveEnemyRepulsion(*enemies[i], *enemies[j]);
 }
 
-void EnemyManager::AttackEnemies(const AttackData& attackArea)
+void EnemyManager::AttackEnemies(const AttackData& attackArea, int layer)
 {
-    for (auto& e : enemies)
+    for (auto& enemy : enemies)
     {
-        if (!e->IsActive())
+        if (!enemy->IsActive() || !enemy->IsAlive())
             continue;
 
-        if (e->IsHitBy(attackArea))
+        if (layer >= 0 && static_cast<int>(enemy->GetPosition().y / BLOCK_SIZE) != layer)
+            continue;
+
+        if (enemy->IsHitBy(attackArea))
         {
-            e->ApplyHit(attackArea);
+            enemy->ApplyHit(attackArea);
 
             printfDx("Enemy Hit\n");
-            printfDx("Enemy Hp : %d\n", e->GetHp());
+            printfDx("Enemy Hp : %d\n", enemy->GetHp());
         }
     }
 }
 
-void EnemyManager::SpawnMelee(VECTOR pos)
+EnemyMelee* EnemyManager::SpawnMelee(VECTOR pos, float speed, int maxHp, int attackPower)
 {
-    auto enemy = make_unique<EnemyMelee>();
-
+    auto enemy = make_unique<EnemyMelee>(speed, maxHp);
     enemy->Init(pos);
+    enemy->SetAttackPower(attackPower);
 
+    EnemyMelee* spawnedEnemy = enemy.get();
     enemies.push_back(move(enemy));
+    return spawnedEnemy;
 }
 
 int EnemyManager::GetEnemyCount() const
 {
-    return (int)enemies.size();
+    return static_cast<int>(enemies.size());
+}
+
+Enemy* EnemyManager::GetEnemy(int index)
+{
+    if (index < 0 || index >= static_cast<int>(enemies.size()))
+        return nullptr;
+    return enemies[index].get();
+}
+
+const Enemy* EnemyManager::GetEnemy(int index) const
+{
+    if (index < 0 || index >= static_cast<int>(enemies.size()))
+        return nullptr;
+    return enemies[index].get();
 }
 
 bool EnemyManager::GetEnemyPosition(int index, VECTOR& outPos) const
 {
-    if (index < 0 || index >= (int)enemies.size())
-        return false;
-
-    const Enemy* enemy = enemies[index].get();
-
-    if (!enemy->IsActive())
+    const Enemy* enemy = GetEnemy(index);
+    if (!enemy || !enemy->IsActive())
         return false;
 
     outPos = enemy->GetPosition();
-
     return true;
 }
 

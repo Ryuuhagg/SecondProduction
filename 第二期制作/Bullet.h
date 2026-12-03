@@ -1,18 +1,18 @@
-#pragma once
+﻿#pragma once
 
 #include "Constant.h"
 
-// Bullet base class for shared movement, lifetime, and layer.
-class Bullet
-{
+// 弾の移動・寿命・レイヤーを共通管理する基底クラス。
+class Bullet{
 public:
-	Bullet(VECTOR start, VECTOR target, int layer, float travelTime);
+	Bullet(VECTOR start, VECTOR target, int bulletLayer, float travelTime);
 	virtual ~Bullet() = default;
 
 	void Update(float seconds);
 	virtual void Draw() const = 0;
 
 	bool IsActive() const { return active; }
+	VECTOR Position() const { return position; }
 	int Layer() const { return layer; }
 
 protected:

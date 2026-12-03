@@ -53,7 +53,8 @@ unordered_map<string, int> stringToKey = {
 	{"LEFT", KEY_INPUT_LEFT},
 	{"RIGHT", KEY_INPUT_RIGHT},
 
-	{"LSHIFT", KEY_INPUT_LSHIFT}
+	{"LSHIFT", KEY_INPUT_LSHIFT},
+	{"TAB", KEY_INPUT_TAB}
 };
 
 unordered_map<int, string> keyToString = {
@@ -93,7 +94,8 @@ unordered_map<int, string> keyToString = {
 	{KEY_INPUT_LEFT, "LEFT"},
 	{KEY_INPUT_RIGHT, "RIGHT"},
 
-	{KEY_INPUT_LSHIFT, "LSHIFT"}
+	{KEY_INPUT_LSHIFT, "LSHIFT"},
+	{KEY_INPUT_TAB, "TAB"},
 };
 
 int StringToKeySafe(const string& s) {
@@ -214,7 +216,7 @@ void Option::LoadOption(Config& config) {
 		config.PadCancel = StringToPadSafe(j.value("PadCancel", "A"));
 
 		config.KeyDash = StringToKeySafe(j.value("KeyDash", "LSHIFT"));
-		config.PadDash = StringToPadSafe(j.value("PadDash", "PSL"));
+		config.PadDash = StringToPadSafe(j.value("PadDash", "L"));
 
 		config.KeyPause = StringToKeySafe(j.value("KeyPause", "ESC"));
 		config.PadPause = StringToPadSafe(j.value("PadPause", "START"));
@@ -235,6 +237,9 @@ void Option::LoadOption(Config& config) {
 
 		config.KeySkill2 = StringToKeySafe(j.value("KeyAttack", "Q"));
 		config.PadSkill2 = StringToPadSafe(j.value("PadAttack", "X"));
+
+		config.KeyLockOn = StringToKeySafe(j.value("KeyLockOn", "TAB"));
+		config.PadLockOn = StringToPadSafe(j.value("PadLockOn", "PSR"));
 	}
 	else {
 		config.masterVolume = 50;
@@ -275,6 +280,9 @@ void Option::LoadOption(Config& config) {
 
 		config.KeySkill2 = KEY_INPUT_Q;
 		config.PadSkill2 = PAD_INPUT_3;
+
+		config.KeyLockOn = KEY_INPUT_TAB;
+		config.PadLockOn = PAD_INPUT_10;
 
 		SaveOption(config);
 	}

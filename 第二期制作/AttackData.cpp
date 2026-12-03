@@ -177,7 +177,7 @@ AttackData WarriorSlamAttackArea = [] {
 AttackData WarriorSpinAttackArea = [] {
     AttackData attack;
     attack.shape = AttackShape::Circle;
-    attack.range = 100.0f;
+    attack.range = 150.0f;
     attack.power = 30;
     attack.coolDown = 3000;
     attack.animationType = AttackAnimationType::Spin;

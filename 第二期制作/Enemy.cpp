@@ -4,7 +4,7 @@
 #include <cmath>
 
 #pragma region === Enemy ===
-Enemy::Enemy(float speed, int maxHp) : Character(speed, maxHp), m_isActive(false) ,m_coolDown(1),m_radius(10), m_targetPos(VGet(0,0,0)), m_target(nullptr) {}
+Enemy::Enemy(float speed, int maxHp) : Character(speed, maxHp), m_isActive(false), m_target(nullptr), m_coolDown(1), m_radius(10), m_hurtboxRadius(10), m_targetPos(VGet(0,0,0)) {}
 using namespace EnemyTuning;
 void Enemy::Init(VECTOR pos) {
     m_isActive = true;
@@ -104,12 +104,12 @@ bool Enemy::IsHitBy(const AttackData& data) const
 
     constexpr float diagonal = 0.70710678f;
     const VECTOR offsets[] = {
-        VGet(m_radius, 0.0f, 0.0f), VGet(-m_radius, 0.0f, 0.0f),
-        VGet(0.0f, 0.0f, m_radius), VGet(0.0f, 0.0f, -m_radius),
-        VGet(m_radius * diagonal, 0.0f, m_radius * diagonal),
-        VGet(m_radius * diagonal, 0.0f, -m_radius * diagonal),
-        VGet(-m_radius * diagonal, 0.0f, m_radius * diagonal),
-        VGet(-m_radius * diagonal, 0.0f, -m_radius * diagonal)
+        VGet(m_hurtboxRadius, 0.0f, 0.0f), VGet(-m_hurtboxRadius, 0.0f, 0.0f),
+        VGet(0.0f, 0.0f, m_hurtboxRadius), VGet(0.0f, 0.0f, -m_hurtboxRadius),
+        VGet(m_hurtboxRadius * diagonal, 0.0f, m_hurtboxRadius * diagonal),
+        VGet(m_hurtboxRadius * diagonal, 0.0f, -m_hurtboxRadius * diagonal),
+        VGet(-m_hurtboxRadius * diagonal, 0.0f, m_hurtboxRadius * diagonal),
+        VGet(-m_hurtboxRadius * diagonal, 0.0f, -m_hurtboxRadius * diagonal)
     };
     for (const VECTOR offset : offsets)
         if (data.Contains(VAdd(pos, offset)))
@@ -169,6 +169,7 @@ void EnemyMelee::Init(VECTOR startPos){
     m_attack = 10;
     m_isActive = true;
     m_radius = 20;
+    m_hurtboxRadius = m_radius * 1.25f;
 
     m_coolDown.SetInterval(1000);
 }

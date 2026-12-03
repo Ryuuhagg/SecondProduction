@@ -24,6 +24,7 @@ struct Config {
 
 	int KeyPause;
 	int PadPause;
+	
 	//マウスとパッドのカメラ操作の感度
 	float mouseSensitivity;
 	float padSensitivity;
@@ -32,7 +33,7 @@ struct Config {
 	int KeyBack;
 	int KeyRight;
 	int KeyLeft;
-
+	//アクションゲームで追加した変数
 	int KeyAttack;
 	int PadAttack;
 
@@ -41,6 +42,9 @@ struct Config {
 
 	int KeySkill2;
 	int PadSkill2;
+
+	int KeyLockOn;
+	int PadLockOn;
 };
 
 class Option {

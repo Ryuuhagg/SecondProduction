@@ -259,8 +259,6 @@ static void MoveTitleMapSelection(int& selectedMapIndex, int direction)
 		selectedMapIndex = 0;
 }
 void Title::Draw() {
-	DrawExtendGraph(0, 0, WIDTH, HEIGHT, img, true);
-	
 	uiManager.Draw();
 }
 void Title::Update(SceneManager& manager) {
@@ -377,7 +375,7 @@ void Select::UISet()
 
 	// 前のマップ
 	auto prevBtn = make_shared<Button>(
-		Pos{ 170, 120 },
+		Pos{ 170, 168 },
 		160,
 		55
 	);
@@ -388,7 +386,7 @@ void Select::UISet()
 		});
 
 	auto prevText = make_shared<Label>(
-		Pos{ 215, 138 },
+		Pos{ 215, 186 },
 		0, 0,
 		"前へ",
 		BLACK
@@ -396,7 +394,7 @@ void Select::UISet()
 
 	// 次のマップ
 	auto nextBtn = make_shared<Button>(
-		Pos{ 950, 120 },
+		Pos{ 950, 168 },
 		160,
 		55
 	);
@@ -407,33 +405,15 @@ void Select::UISet()
 		});
 
 	auto nextText = make_shared<Label>(
-		Pos{ 995, 138 },
+		Pos{ 995, 186 },
 		0, 0,
 		"次へ",
 		BLACK
 	);
 
-	// 遊ぶ
-	auto playBtn = make_shared<Button>(
-		Pos{ 440, 470 },
-		160,
-		55
-	);
-
-	playBtn->SetOnClick([this]() {
-		changeFlg = 1;
-		});
-
-	auto playText = make_shared<Label>(
-		Pos{ 490, 488 },
-		0, 0,
-		"遊ぶ",
-		BLACK
-	);
-
 	// 作る
 	auto createBtn = make_shared<Button>(
-		Pos{ 680, 470 },
+		Pos{ 560, 470 },
 		160,
 		55
 	);
@@ -443,7 +423,7 @@ void Select::UISet()
 		});
 
 	auto createText = make_shared<Label>(
-		Pos{ 730, 488 },
+		Pos{ 610, 488 },
 		0, 0,
 		"フェーズ",
 		BLACK
@@ -470,7 +450,6 @@ void Select::UISet()
 	prevBtn->SetGroupId(1);
 	nextBtn->SetGroupId(1);
 
-	playBtn->SetGroupId(2);
 	createBtn->SetGroupId(2);
 
 	backBtn->SetGroupId(3);
@@ -480,9 +459,6 @@ void Select::UISet()
 
 	uiManager.Add(nextBtn);
 	uiManager.Add(nextText);
-
-	uiManager.Add(playBtn);
-	uiManager.Add(playText);
 
 	uiManager.Add(createBtn);
 	uiManager.Add(createText);
@@ -732,7 +708,7 @@ void Select::Update(SceneManager& manager) {
 	const int mouseX = Input::GetMouseX();
 	const int mouseY = Input::GetMouseY();
 	if (Input::IsKeyTrigger(KEY_INPUT_F5) ||
-	    (Input::IsMouseTrigger(MOUSE_INPUT_LEFT) && mouseX >= 680 && mouseX < 840 && mouseY >= 470 && mouseY < 525))
+	    (Input::IsMouseTrigger(MOUSE_INPUT_LEFT) && mouseX >= 560 && mouseX < 720 && mouseY >= 470 && mouseY < 525))
 		changeFlg = 4;
 
 	if (!first)
@@ -882,7 +858,6 @@ void Game::Draw() {
 	//DrawGameEnemies();
 	DrawMiniMap(p.GetPosition());
 	DrawGameObjectHUD();
-	DrawFormatString(20, 122, WHITE, "layer %d", p.GetLayer());
 	DrawFormatString(20, 142, WHITE, "hp %d", p.GetHp());
 	if (waveBattle)
 	{
@@ -902,7 +877,6 @@ void Game::Draw() {
 	DrawFormatStringToHandle(WIDTH / 2, 100, WHITE, FontManager::Get(32), "%02d:%02d", minutes, elapsed);
 
 	// 2026-07-15: 階層をまたぐ時は画面全体を暗転させ、1層ずつ切り替わったように見せる。
-	DrawGameLayerFadeOverlay();
 
 	if (isPause) {
 		if (showingOption) {
@@ -968,7 +942,11 @@ void Game::Update(SceneManager& manager) {
 		else
 		{
 			p.Update();
-			if (p.IsAttackTriggered()) e.AttackEnemies(p.GetAttackData());
+			if (p.IsAttackTriggered()) {
+				e.AttackEnemies(p.GetNormalAttackData());
+				e.AttackEnemies(p.GetSkill1Data());
+				e.AttackEnemies(p.GetSkill2Data());
+			}
 			e.Update(p.GetPosition(), &p);
 		}
 		c.Update();
@@ -978,9 +956,8 @@ void Game::Update(SceneManager& manager) {
 
 		// 2026-06-02: 取るもの/避けるもの/鍵扉/投げ敵をプレイヤー位置に合わせて更新するため追加。
 		bool playerDamaged = false;
-		int playerLayer = GetMapLayerFromWorldY(p.GetPosition().y + BLOCK_SIZE * 0.5f);
-		UpdateGameObjects(p.GetPosition(), playerLayer, playerDamaged);
-	//	UpdateGameEnemies(p.getVECTOR(), playerLayer, playerDamaged);
+		UpdateGameObjects(p.GetPosition(), playerDamaged);
+	//	UpdateGameEnemies(p.getVECTOR(), playerDamaged);
 		if (playerDamaged)
 		{
 			timer.Pause();
@@ -1141,8 +1118,7 @@ void Game::BuildPauseUI() {
 // ゴールの判定長いからこれにまとめる
 bool Game::IsGoal() {
 	// 2026-07-15: ジャンプ高さで上階扱いになると、1階から2階ゴールに触れた判定になるため実際の所属レイヤーを見る。
-	int playerLayer = p.GetLayer();
-	return IsGoalWorldPosition(playerLayer, p.GetPosition().x, p.GetPosition().z) && IsGameObjectGoalUnlocked();
+	return IsGoalWorldPosition(p.GetPosition().x, p.GetPosition().z) && IsGameObjectGoalUnlocked();
 }
 
 Result::Result(int time, GameLaunchMode launchMode, GameResult result) : clearTime(time), launchMode(launchMode), result(result) {

@@ -11,7 +11,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	SetGraphMode(WIDTH, HEIGHT, 32);
 	ChangeWindowMode(TRUE);
 	SetMainWindowText("迷路");
-	SetBackgroundColor(80, 120, 160);
 	if (DxLib_Init() == -1) return -1;
 	//SetUseLighting(FALSE);
 	//SetUseBackCulling(FALSE);

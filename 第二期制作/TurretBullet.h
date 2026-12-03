@@ -1,8 +1,8 @@
-#pragma once
+﻿#pragma once
 
 #include "Bullet.h"
 
-// Turret-specific appearance; movement is handled by Bullet.
+// タレット専用の見た目を描画する。移動処理はBulletに任せる。
 class TurretBullet : public Bullet
 {
 public:

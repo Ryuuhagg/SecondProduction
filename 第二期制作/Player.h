@@ -9,6 +9,13 @@
 using namespace PlayerTuning;
 using namespace WeaponData;
 
+enum class PlayerAttackType {
+	None,
+	Normal,
+	Skill1,
+	Skill2
+};
+
 class Player : public Character {
 	//モデル管理
 	int m_model = 0;
@@ -34,6 +41,7 @@ class Player : public Character {
 	VECTOR m_targetPos;
 
 	bool m_attackTriggered = false;
+	PlayerAttackType m_triggeredAttackType = PlayerAttackType::None;
 	// キャラクターの職業
 	JobType m_jobType = JobType::Warrior;
 	JobData m_jobData;
@@ -78,8 +86,19 @@ public:
 	bool IsAttackTriggered() const {
 		return m_attackTriggered;
 	}
-	const AttackData& GetAttackData() const {
+	PlayerAttackType GetTriggeredAttackType() const {
+		return m_triggeredAttackType;
+	}
+	const AttackData& GetNormalAttackData() const {
 		return m_normalAttackData;
+	}
+
+	const AttackData& GetSkill1Data() const {
+		return m_skill1AttackData;
+	}
+
+	const AttackData& GetSkill2Data() const {
+		return m_skill2AttackData;
 	}
 
 	void SetJob(JobType job);

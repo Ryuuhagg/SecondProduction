@@ -20,6 +20,7 @@ protected:
     Cooldown m_coolDown;
 
     float m_radius;
+    float m_hurtboxRadius;
     float m_moveStopDistance = 80.0f;
     int m_stanFlame = 0;
     float m_knockback = 0;
@@ -50,18 +51,20 @@ public:
     void SetTargetPosition(VECTOR targetPos);
 
     void SetTarget(Damageable *target);
+    void SetAttackPower(int power) { m_attack = (std::max)(0, power); }
 
     VECTOR GetPosition() const { return pos; }
     float GetFacingAngle() const { return m_facingAngle; }
     float GetRadius() const { return m_radius; }
     void SetRadius(float radius) { m_radius = radius; }
+    void SetHurtboxRadius(float radius) { m_hurtboxRadius = (std::max)(0.0f, radius); }
     bool IsActive() const { return m_isActive; }
     void Deactivate() { m_isActive = false; }
     void SetMoveSpeed(float speed) { m_speed = speed; }
     void SetMoveStopDistance(float distance) { m_moveStopDistance = (std::max)(0.0f, distance); }
 };
 
-// Pushes two overlapping enemies apart using the shared horizontal-radius rule.
+// d‚È‚Á‚½“G“¯m‚ğA‹¤’Ê‚Ì…•½”¼Œaƒ‹[ƒ‹‚Å‰Ÿ‚µ—£‚·B
 void ResolveEnemyRepulsion(Enemy& a, Enemy& b);
 
 class EnemyMelee : public Enemy

@@ -1,15 +1,14 @@
 ﻿#pragma once
 
 #include "Build.h"
-#include "Bullet.h"
-#include "Enemy.h"
+#include "BulletManager.h"
+#include "EnemyManager.h"
 #include "Player.h"
 #include "WaveData.h"
-#include <memory>
 #include <utility>
 #include <vector>
 
-// Editor-only wave simulation. It owns scheduled spawns and live enemies for one battle.
+// エディター専用のWave戦闘シミュレーション。敵本体はEnemyManagerが所有し、このクラスがWave固有の処理を行う。
 class WavePlayback
 {
 public:
@@ -23,6 +22,9 @@ public:
 	int RemainingEnemies() const { return pendingCount + aliveCount; }
 	int TotalEnemies() const { return totalCount; }
 	int DefeatedEnemies() const { return defeatedCount; }
+	const EnemyManager& GetEnemyManager() const { return enemyManager; }
+	BulletManager& GetBulletManager() { return bulletManager; }
+	const BulletManager& GetBulletManager() const { return bulletManager; }
 	float TurretFacingAngle(size_t objectIndex, int fallbackRotation) const
 	{
 		return objectIndex < turretFacingAngles.size() ? turretFacingAngles[objectIndex]
@@ -41,7 +43,7 @@ private:
 	struct RuntimeEnemy
 	{
 		EnemyDefinition definition;
-		std::unique_ptr<EnemyMelee> combat;
+		EnemyMelee* combat = nullptr;
 		std::vector<std::pair<int, int>> path;
 		size_t pathIndex = 0;
 		float attackCooldown = 0.0f;
@@ -57,10 +59,11 @@ private:
 
 	const WaveData* settings = nullptr;
 	std::vector<SpawnQueue> queues;
+	EnemyManager enemyManager;
 	std::vector<RuntimeEnemy> enemies;
 	std::vector<float> turretCooldowns;
 	std::vector<float> turretFacingAngles;
-	std::vector<std::unique_ptr<Bullet>> bullets;
+	BulletManager bulletManager;
 	int currentWave = 0;
 	int baseLayer = 0;
 	int baseX = 0;

@@ -33,7 +33,7 @@ void Camera::ResetView() {
         target.y + sinf(cameraAngle.y) * distance,
         target.z - cosf(cameraAngle.x) * distance
     );
-    VECTOR camPos = ResolveCameraCollision(target, idealCamPos, 12.0f, p.GetLayer());
+    VECTOR camPos = ResolveCameraCollision(target, idealCamPos, 12.0f);
     SetCameraPositionAndTarget_UpVecY(camPos, target);
 }
 
@@ -54,8 +54,7 @@ void Camera::Update() {
     VECTOR camPos = ResolveCameraCollision(
         target,
         idealCamPos,
-        cameraRadius,
-        p.GetLayer()
+        cameraRadius
     );
 
     SetCameraPositionAndTarget_UpVecY(camPos, target);

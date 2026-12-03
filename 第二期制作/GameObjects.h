@@ -16,11 +16,11 @@ enum GameEventId
 
 // 2026-06-02: ゲーム中の「取るもの/避けるもの/鍵/扉」をSceneからまとめて扱うため追加。
 void InitGameObjects();
-void UpdateGameObjects(VECTOR playerPos, int playerLayer, bool& playerDamaged);
+void UpdateGameObjects(VECTOR playerPos, bool& playerDamaged);
 void DrawGameObjects();
 void DrawGameObjectHUD();
 // 2026-07-21: 鍵扉が開くまでプレイヤー移動を止めるため、マップ衝突側から問い合わせる。
-bool HitActiveLockedDoorObject(int layer, float worldX, float worldZ, float radius);
+bool HitActiveLockedDoorObject(float worldX, float worldZ, float radius);
 
 // 2026-06-15: ライフが残っている時の復帰地点を、STARTまたはチェックポイントとして扱うため追加。
 VECTOR GetGameRespawnPosition();

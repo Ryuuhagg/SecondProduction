@@ -1,4 +1,4 @@
-VECTOR ResolveCameraCollision(VECTOR target, VECTOR ideal, float radius, int layer)
+VECTOR ResolveCameraCollision(VECTOR target, VECTOR ideal, float radius)
 {
     const int stepCount = 24;
 
@@ -14,7 +14,7 @@ VECTOR ResolveCameraCollision(VECTOR target, VECTOR ideal, float radius, int lay
             target.z + (ideal.z - target.z) * t
         );
 
-        if (!CanCameraMoveWorldPosition(layer, check.x, check.z, radius, check.y))
+        if (!CanCameraMoveWorldPosition(check.x, check.z, radius, check.y))
         {
             return lastSafe;
         }

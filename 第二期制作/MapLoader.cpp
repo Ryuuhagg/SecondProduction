@@ -15,16 +15,7 @@ using namespace std;
 
 static void BuildGameMapFileName(char* fileName, size_t fileNameSize)
 {
-    if (strcmp(gameCurrentMapName, "arena") == 0)
-    {
-        sprintf_s(fileName, fileNameSize, "data\\maps\\arena\\map.csv");
-        return;
-    }
-    // 2026-07-15: ゲーム側も maps/マップ名/map.csv から読み込む新しい管理形式へ合わせる。
-    if (gameCurrentMapName[0] != '\0')
-        sprintf_s(fileName, fileNameSize, "maps\\%s\\map.csv", gameCurrentMapName);
-    else
-        sprintf_s(fileName, fileNameSize, "maps\\map%d\\map.csv", gameCurrentMapIndex);
+    sprintf_s(fileName, fileNameSize, "data\\maps\\arena\\map.csv");
 }
 
 static bool IsLegacyEnemyId(int id)
@@ -61,7 +52,6 @@ int GameDecoRot[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 // 2026-07-21: 装飾の色番号をゲーム側でも保持する。
 int GameDecoColorMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 // 2026-07-16: 0.5床から上層床へ接続できる方向をゲーム側でも読む。
-int GameClimbLinkMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 
 int GameEventMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 // 2026-07-21: 扉などEVENTモデルの向きをCSVから復元するため追加。
@@ -146,19 +136,12 @@ int gameCurrentMapIndex = 1;
 // 2026-05-27: タイトルで選んだ保存名CSVを読み込むため保持する。空なら従来のmap番号を使う。
 //char gameCurrentMapName[64] = "";
 // 2026-05-20: 階段で層をまたぐたびに、生成・描画・当たり判定の対象にする層を切り替えるため保持する。
-int gameLoadedLayer = 0;
 // 2026-07-15: 層をまたぐ時にドラクエ風の暗転を挟み、描画は常に1層だけにするため追加。
-static int gameDrawLayer = 0;
-static int gameLayerFadeFrame = 0;
-static int gameLayerFadeNextLayer = 0;
-static const int GAME_LAYER_FADE_FRAMES = 28;
 
 int gameStartX = 0;
-int gameStartY = 0;
 int gameStartZ = 0;
 
 int gameGoalX = 5;
-int gameGoalY = 0;
 int gameGoalZ = 5;
 
 #pragma endregion
@@ -178,56 +161,11 @@ static float Clamp01(float v)
     return v;
 }
 
-int GetMapLayerFromWorldY(float worldY)
-{
-    int layer = (int)floorf((worldY + 1.0f) / BLOCK_SIZE);
 
-    if (layer < 0) layer = 0;
-    if (layer >= BLOCK_NUM_Y) layer = BLOCK_NUM_Y - 1;
 
-    return layer;
-    
-}
 
-int GetMapGroundLayerFromY(float groundY)
-{
-    return GetMapLayerFromWorldY(groundY + 1.0f);
-}
 
-bool IsMapHalfStepGroundY(float groundY)
-{
-    int layer = GetMapGroundLayerFromY(groundY);
-    float localY = groundY - layer * BLOCK_SIZE;
-    return localY >= BLOCK_SIZE * 0.25f && localY < BLOCK_SIZE * 0.75f;
-}
 
-void SetGameLoadedLayer(int layer)
-{
-    if (layer < 0) layer = 0;
-    if (layer >= BLOCK_NUM_Y) layer = BLOCK_NUM_Y - 1;
-
-    if (layer == gameLoadedLayer)
-        return;
-    // 2026-07-16: 階段の上り下り中は、フェード中でも判定対象層をプレイヤー層へ追従させる。
-    int nextLayer = gameLoadedLayer + (layer > gameLoadedLayer ? 1 : -1);
-    gameLoadedLayer = nextLayer;
-    gameLayerFadeNextLayer = nextLayer;
-    gameLayerFadeFrame = 1;
-}
-
-int GetGameLoadedLayer()
-{
-    return gameLoadedLayer;
-}
-
-int GetGameDrawLayer()
-{
-    int fadeHalf = GAME_LAYER_FADE_FRAMES / 2;
-    if (gameLayerFadeFrame >= fadeHalf && gameLayerFadeFrame > 0)
-        return gameLayerFadeNextLayer;
-
-    return gameDrawLayer;
-}
 
 static CollisionType ParseCollisionType(const string& text)
 {
@@ -376,99 +314,6 @@ static int GetCollisionEdgeBit(int edge)
     // 2026-05-11: エディターで保存した辺当たり判定のビットをLoader側で読むため追加。
     return 1 << (edge % 4);
 }
-static void GetClimbHintDirOffset(int dir, int& dx, int& dz)
-{
-    dx = 0;
-    dz = 0;
-
-    switch (dir & 3)
-    {
-    case 0: dz = -1; break;
-    case 1: dx = 1; break;
-    case 2: dz = 1; break;
-    case 3: dx = -1; break;
-    }
-}
-
-static bool IsClimbHintDirection(int y, int z, int x, int dir)
-{
-    // 2026-07-16: 階段なしで上層へ行ける場所を伝えるため、0.5床から隣の上層床へ跳べる方向だけマークする。
-    if (!IsMapPosValid(y, z, x))
-        return false;
-
-    if (!IsLowPlatformDecoId(GameDecoMap[y][z][x]))
-        return false;
-
-    int dx = 0;
-    int dz = 0;
-    GetClimbHintDirOffset(dir, dx, dz);
-
-    int upperLayer = y + 1;
-    int targetX = x + dx;
-    int targetZ = z + dz;
-    if (!IsMapPosValid(upperLayer, targetZ, targetX))
-        return false;
-
-    if (GameFloorMap[upperLayer][targetZ][targetX] < 0)
-        return false;
-
-    if (HasWallEdge(y, z, x, dir))
-        return false;
-    // 2026-07-22: 段差6はLキーの手動ON/OFFを使わず、隣の上層床へ届く方向を自動接続として扱う。
-    return true;
-}
-
-static bool HasClimbHintAtCell(int y, int z, int x)
-{
-    for (int dir = 0; dir < 4; dir++)
-    {
-        if (IsClimbHintDirection(y, z, x, dir))
-            return true;
-    }
-
-    return false;
-}
-static bool IsClimbDownHintDirection(int y, int z, int x, int dir)
-{
-    // 2026-07-16: 下り印は、0.5床と接続している上層床にだけ出す。
-    if (y <= 0 || !IsMapPosValid(y, z, x))
-        return false;
-
-    if (GameFloorMap[y][z][x] < 0)
-        return false;
-
-    if (HasWallEdge(y, z, x, dir))
-        return false;
-
-    int dx = 0;
-    int dz = 0;
-    GetClimbHintDirOffset(dir, dx, dz);
-
-    int lowerLayer = y - 1;
-    int lowerX = x + dx;
-    int lowerZ = z + dz;
-    int lowerToUpperDir = (dir + 2) & 3;
-
-    if (!IsMapPosValid(lowerLayer, lowerZ, lowerX))
-        return false;
-
-    if (!IsLowPlatformDecoId(GameDecoMap[lowerLayer][lowerZ][lowerX]))
-        return false;
-
-    return IsClimbHintDirection(lowerLayer, lowerZ, lowerX, lowerToUpperDir);
-}
-
-static bool HasClimbDownHintAtCell(int y, int z, int x)
-{
-    for (int dir = 0; dir < 4; dir++)
-    {
-        if (IsClimbDownHintDirection(y, z, x, dir))
-            return true;
-    }
-
-    return false;
-}
-
 static int GetManualCollisionEdgeScale(int y, int z, int x, int edge)
 {
     // 2026-05-11: 伸縮編集した辺当たり判定の長さ倍率を取得するため追加。
@@ -508,7 +353,7 @@ VECTOR GetStartPosition()
 {
     return VGet(
         CellToWorldCenter(gameStartX),
-        gameStartY * BLOCK_SIZE,
+        0.0f,
         CellToWorldCenter(gameStartZ)
     );
 }
@@ -617,7 +462,6 @@ static void ClearGameMap()
                 GameCornerColorMap[y][z][x] = 0;
                 GameDecoMap[y][z][x] = -1;
                 GameDecoColorMap[y][z][x] = 0;
-                GameClimbLinkMap[y][z][x] = 0;
                 GameEventMap[y][z][x] = -1;
                 GameEventRot[y][z][x] = 0;
                 // 2026-07-21: マップ再読込時に前回のEVENT回転が残らないよう初期化する。
@@ -714,7 +558,6 @@ void LoadGameMap()
         if (cols[0] == "START" && cols.size() >= 4)
         {
             gameStartX = stoi(cols[1]);
-            gameStartY = stoi(cols[2]);
             gameStartZ = stoi(cols[3]);
             continue;
         }
@@ -722,7 +565,6 @@ void LoadGameMap()
         if (cols[0] == "GOAL" && cols.size() >= 4)
         {
             gameGoalX = stoi(cols[1]);
-            gameGoalY = stoi(cols[2]);
             gameGoalZ = stoi(cols[3]);
             continue;
         }
@@ -732,7 +574,7 @@ void LoadGameMap()
 
         if (section == "[FLOOR]" && cols.size() >= 5)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -746,7 +588,7 @@ void LoadGameMap()
         }
         else if (section == "[WALL_A]" && cols.size() >= 5)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -760,7 +602,7 @@ void LoadGameMap()
         }
         else if (section == "[WALL_B]" && cols.size() >= 5)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -774,7 +616,7 @@ void LoadGameMap()
         }
         else if (section == "[CORNER]" && cols.size() >= 5)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -792,7 +634,7 @@ void LoadGameMap()
         }
         else if (section == "[DECO]" && cols.size() >= 5)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -804,21 +646,9 @@ void LoadGameMap()
                 GameDecoColorMap[y][z][x] = cols.size() > 5 ? stoi(cols[5]) : 0;
             }
         }
-        else if (section == "[CLIMB_LINK]" && cols.size() >= 4)
-        {
-            int y = stoi(cols[0]);
-            int z = stoi(cols[1]);
-            int x = stoi(cols[2]);
-
-            if (IsMapPosValid(y, z, x))
-            {
-                // 2026-07-16: エディターで指定した0.5床の上層接続方向をゲーム側へ復元する。
-                GameClimbLinkMap[y][z][x] = stoi(cols[3]);
-            }
-        }
         else if (section == "[COLLISION]" && cols.size() >= 4)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -835,7 +665,7 @@ void LoadGameMap()
         }
         else if (section == "[COLLISION_EDGE]" && cols.size() >= 4)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -853,7 +683,7 @@ void LoadGameMap()
         }
         else if (section == "[EVENT]" && cols.size() >= 4)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -871,7 +701,7 @@ void LoadGameMap()
         }
         else if (section == "[ENEMY]" && cols.size() >= 4)
         {
-            int y = stoi(cols[0]);
+            int y = 0;
             int z = stoi(cols[1]);
             int x = stoi(cols[2]);
 
@@ -883,7 +713,7 @@ void LoadGameMap()
         }
         else if (section == "[PATROL]" && cols.size() >= 6)
         {
-            int enemyY = stoi(cols[0]);
+            int enemyY = 0;
             int enemyZ = stoi(cols[1]);
             int enemyX = stoi(cols[2]);
             int pointIndex = stoi(cols[3]);
@@ -905,34 +735,42 @@ void LoadGameMap()
     // 2026-05-20: マップロード直後は、スタート地点の層だけを生成対象として扱う。
     if (!startMarkerLoaded)
     {
-        // START is absent: locate the base marker (EVENT 0), or assume the board center as the base.
-        int baseX = BLOCK_NUM_X / 2, baseY = 0, baseZ = BLOCK_NUM_Z / 2;
+        int baseX = BLOCK_NUM_X / 2;
+        int baseZ = BLOCK_NUM_Z / 2;
         bool foundBase = false;
-        for (int y = 0; y < BLOCK_NUM_Y && !foundBase; ++y)
-            for (int z = 0; z < BLOCK_NUM_Z && !foundBase; ++z)
-                for (int x = 0; x < BLOCK_NUM_X; ++x)
-                    if (GameEventMap[y][z][x] == 0 && GameFloorMap[y][z][x] >= 0)
-                    { baseX = x; baseY = y; baseZ = z; foundBase = true; break; }
-        if (!foundBase && GameFloorMap[baseY][baseZ][baseX] < 0)
+        for (int z = 0; z < BLOCK_NUM_Z && !foundBase; ++z)
+            for (int x = 0; x < BLOCK_NUM_X; ++x)
+                if (GameEventMap[0][z][x] == 0 && GameFloorMap[0][z][x] >= 0)
+                {
+                    baseX = x;
+                    baseZ = z;
+                    foundBase = true;
+                    break;
+                }
+        if (!foundBase && GameFloorMap[0][baseZ][baseX] < 0)
         {
             int bestScore = (std::numeric_limits<int>::max)();
-            for (int y = 0; y < BLOCK_NUM_Y; ++y)
-                for (int z = 0; z < BLOCK_NUM_Z; ++z)
-                    for (int x = 0; x < BLOCK_NUM_X; ++x)
-                        if (GameFloorMap[y][z][x] >= 0)
+            for (int z = 0; z < BLOCK_NUM_Z; ++z)
+                for (int x = 0; x < BLOCK_NUM_X; ++x)
+                    if (GameFloorMap[0][z][x] >= 0)
+                    {
+                        const int score = std::abs(x - BLOCK_NUM_X / 2) + std::abs(z - BLOCK_NUM_Z / 2);
+                        if (score < bestScore)
                         {
-                            const int score = std::abs(x - BLOCK_NUM_X / 2) + std::abs(z - BLOCK_NUM_Z / 2) + y * BLOCK_NUM_X;
-                            if (score < bestScore) { bestScore = score; baseX = x; baseY = y; baseZ = z; }
+                            bestScore = score;
+                            baseX = x;
+                            baseZ = z;
                         }
+                    }
         }
-        // Spawn on the +Z/front side of the base. If that tile has no floor, choose the closest floor tile.
-        int spawnX = baseX, spawnZ = baseZ + 3;
-        const auto isSpawnFloor = [baseY](int x, int z)
+        int spawnX = baseX;
+        int spawnZ = baseZ + 3;
+        const auto isSpawnFloor = [](int x, int z)
         {
             return x >= 0 && x < BLOCK_NUM_X && z >= 0 && z < BLOCK_NUM_Z &&
-                   GameFloorMap[baseY][z][x] >= 0 && GameWallMapA[baseY][z][x] < 0 &&
-                   GameWallMapB[baseY][z][x] < 0 && GameCornerMap[baseY][z][x] < 0 &&
-                   GameCollisionMap[baseY][z][x] < 0;
+                   GameFloorMap[0][z][x] >= 0 && GameWallMapA[0][z][x] < 0 &&
+                   GameWallMapB[0][z][x] < 0 && GameCornerMap[0][z][x] < 0 &&
+                   GameCollisionMap[0][z][x] < 0;
         };
         if (!isSpawnFloor(spawnX, spawnZ))
         {
@@ -942,17 +780,17 @@ void LoadGameMap()
                     if (isSpawnFloor(x, z))
                     {
                         const int distance = std::abs(x - baseX) + std::abs(z - (baseZ + 3));
-                        if (distance < bestDistance) { bestDistance = distance; spawnX = x; spawnZ = z; }
+                        if (distance < bestDistance)
+                        {
+                            bestDistance = distance;
+                            spawnX = x;
+                            spawnZ = z;
+                        }
                     }
         }
         gameStartX = spawnX;
-        gameStartY = baseY;
         gameStartZ = spawnZ;
     }
-    gameLoadedLayer = gameStartY;
-    gameDrawLayer = gameStartY;
-    gameLayerFadeNextLayer = gameStartY;
-    gameLayerFadeFrame = 0;
 }
 
 #pragma endregion

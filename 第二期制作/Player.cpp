@@ -32,11 +32,13 @@ void Player::Respawn(VECTOR startPosition, int layer) {
     m_hp = m_maxHp;
     m_isAttacking = false;
     m_attackTriggered = false;
+    m_triggeredAttackType = PlayerAttackType::None;
     m_attackTimer.Stop();
 }
 
 void Player::Update() {
     m_attackTriggered = false;
+    m_triggeredAttackType = PlayerAttackType::None;
     m_isMoving = false;
     
 
@@ -61,7 +63,6 @@ void Player::Update() {
     MV1SetPosition(m_model, pos);
     MV1SetRotationXYZ(m_model, VGet(0, angle.x + DX_PI_F, 0));
 
-    SetGameLoadedLayer(m_layer);
 
     if (m_isAttacking && m_attackTimer.IsFinished()) {
         m_isAttacking = false;
@@ -78,8 +79,17 @@ void Player::Draw() {
     MV1DrawModel(m_model);
     SetLightEnable(oldLighting);
     SetUseLighting(TRUE);
-    if(m_isAttacking)
+    switch (m_triggeredAttackType) {
+    case PlayerAttackType::Normal:
         DrawAttackArea(m_normalAttackData);
+        break;
+    case PlayerAttackType::Skill1:
+        DrawAttackArea(m_skill1AttackData);
+        break;
+    case PlayerAttackType::Skill2:
+        DrawAttackArea(m_skill2AttackData);
+        break;
+    }
 }
 
 void Player::Move() {
@@ -130,6 +140,7 @@ void Player::NormalAttack(const AttackData& data) {
         return;
     }
     m_attackTriggered = true;
+    m_triggeredAttackType = PlayerAttackType::Normal;
 
     m_normalAttackData = data;
 
@@ -148,6 +159,7 @@ void Player::Skill1(const AttackData& data) {
         return;
     }
     m_attackTriggered = true;
+    m_triggeredAttackType = PlayerAttackType::Skill1;
 
     m_skill1AttackData = data;
 
@@ -166,6 +178,7 @@ void Player::Skill2(const AttackData& data) {
         return;
     }
     m_attackTriggered = true;
+    m_triggeredAttackType = PlayerAttackType::Skill2;
 
     m_skill2AttackData = data;
 

@@ -19,6 +19,7 @@ enum class Action {
 	Attack,
 	Skill1,
 	Skill2,
+	LockOn,
 };
 
 class Input {
