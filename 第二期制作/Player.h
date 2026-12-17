@@ -9,14 +9,11 @@
 using namespace PlayerTuning;
 using namespace WeaponData;
 
-enum class PlayerAttackType {
-	None,
-	Normal,
-	Skill1,
-	Skill2
-};
+class Enemy;
+class EnemyManager;
 
 class Player : public Character {
+	static constexpr float hurtboxRadius = 20.0f;
 	//モデル管理
 	int m_model = 0;
 	int m_animeIndex = 0;
@@ -28,6 +25,8 @@ class Player : public Character {
 	bool m_isAttacking = false;
 	// 攻撃用のタイマー
 	Timer m_attackTimer;
+	Timer m_hitStopTimer;
+	int m_hitStopStart = 0;
 	// 各攻撃のクールタイム
 	Cooldown m_normalAttackCoolDown;
 	Cooldown m_skill1CoolDown;
@@ -35,13 +34,13 @@ class Player : public Character {
 
 	// 攻撃対象
 	Damageable* m_target = nullptr;
-	AttackData m_normalAttackData;
-	AttackData m_skill1AttackData;
-	AttackData m_skill2AttackData;
+	AttackData m_attackData;
+	bool m_hitPending = false;
 	VECTOR m_targetPos;
-
+	//ロックオン対象
+	const Enemy* m_lockOnTarget = nullptr;
 	bool m_attackTriggered = false;
-	PlayerAttackType m_triggeredAttackType = PlayerAttackType::None;
+	void BeginAttack(const AttackData& data, Cooldown& cooldown);
 	// キャラクターの職業
 	JobType m_jobType = JobType::Warrior;
 	JobData m_jobData;
@@ -63,12 +62,23 @@ public:
 	void Update()override;
 	void Draw() override;
 
+	void StartHitStop(int ms);
+	bool UpdateHitStop();
 	void Move();
 	void NormalAttack(const AttackData& data);
 	void Skill1(const AttackData& data);
 	void Skill2(const AttackData& data);
-
-
+	//ロックオン用の関数
+	void UpdateLockOn(const EnemyManager& enemyManager);
+	void ClearLockOn() { m_lockOnTarget = nullptr; }
+	bool IsLockingOn() const { return m_lockOnTarget != nullptr; }
+	void DrawLockOnIndicator() const;
+	bool IsHitBy(const AttackData& attack) const {
+		return attack.IntersectsCircle(pos, hurtboxRadius);
+	}
+	void DrawCollisionDebug() const {
+		if (IsAlive()) DrawDebugRing(pos, hurtboxRadius, GetColor(70, 255, 110));
+	}
 
 	void ChangeModel(const ModelData& data);
 	// 角度のやつ
@@ -83,23 +93,10 @@ public:
 	Angle getAngle() { return angle; }
 	VECTOR GetForward() const;
 	void SetCameraAngle(Angle& a);
-	bool IsAttackTriggered() const {
-		return m_attackTriggered;
-	}
-	PlayerAttackType GetTriggeredAttackType() const {
-		return m_triggeredAttackType;
-	}
-	const AttackData& GetNormalAttackData() const {
-		return m_normalAttackData;
+	const AttackData* GetTriggeredAttack() const {
+		return m_attackTriggered ? &m_attackData : nullptr;
 	}
 
-	const AttackData& GetSkill1Data() const {
-		return m_skill1AttackData;
-	}
-
-	const AttackData& GetSkill2Data() const {
-		return m_skill2AttackData;
-	}
-
+	JobType GetJob() const { return m_jobType; }
 	void SetJob(JobType job);
 };

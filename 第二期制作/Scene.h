@@ -14,8 +14,9 @@ struct WaveBattleCallbacks
 {
     std::function<void(Player&)> initializePlayer;
     std::function<void(Player&)> respawnPlayer;
-    std::function<void(float, Player&)> update;
+    std::function<int(float, Player&)> update; // Hit stop in milliseconds.
     std::function<void()> drawObjects;
+    std::function<void()> drawEnemyCollision;
     std::function<bool()> finished;
     std::function<bool()> gameOver;
     std::function<int()> waveNumber;
@@ -24,15 +25,22 @@ struct WaveBattleCallbacks
     std::function<int()> baseHP;
     std::function<int()> baseMaxHP;
     std::function<void(SceneManager&)> returnToPreparation;
+	std::function<void(Player&)> updateLockOn;
 };
 
 class Scene {
 protected:
+	SceneManager& manager;
 	UIManager uiManager;
 	bool first = true;
 public:
+	explicit Scene(SceneManager& manager)
+		: manager(manager) {
+	}
+
+	virtual ~Scene() = default;
 	virtual void Init() = 0;
-	virtual void Update(SceneManager& manager) = 0;
+	virtual void Update() = 0;
 	virtual void Draw() = 0;
 	//2026-07-10: UIをInitにそのまま書くと見ずらくなるのでここに書く
 	virtual void UISet() = 0;
@@ -42,13 +50,12 @@ class Title :public Scene {
 	Config config;
 	Option option;
 
-	int changeFlg;
 	int img;
 public:
-	Title();
+	explicit Title(SceneManager& manager);
 	void UISet() override;
 	void Init() override;
-	void Update(SceneManager& manager) override;
+	void Update() override;
 	void Draw() override;
 
 };
@@ -56,7 +63,6 @@ public:
 class Select :public Scene {
 	//サムネハンドル
 	int thumbnail_img = -1;
-	int changeFlg;
 	// 2026-05-18: タイトル画面で遊ぶCSVマップを選べるようにするため追加。
 	int selectedMapIndex;
 	// 2026-06-15: タイトルから遊ぶ時、START/GOALが床の上にないマップを止める警告用。
@@ -67,12 +73,16 @@ class Select :public Scene {
 	void ApplySelectedMap();
 	//サムネをロードする関数
 	void LoadSelectedThumbnail();
+	void OpenWaveScene();
+
+	void StartGame();
+	void OpenEditor();
 public:
-	Select();
+	explicit Select(SceneManager& manager);
 	~Select();
 	void UISet() override;
 	void Init() override;
-	void Update(SceneManager& manager) override;
+	void Update() override;
 	void Draw() override;
 
 };
@@ -95,6 +105,7 @@ enum class GameResult {
 class Game :public Scene {
 	GameLaunchMode launchMode;
 	std::shared_ptr<WaveBattleCallbacks> waveBattle;
+	bool showEnemyCollision = false;
 	int wavePreviousFrame = 0;
 	float waveRespawnTimer = 0.0f;
 	bool waveGameOver = false;
@@ -113,11 +124,14 @@ class Game :public Scene {
 	Stopwatch timer;
 	int elapsed;
 public:
-	Game(GameLaunchMode launchMode = GameLaunchMode::NormalPlay);
-	explicit Game(std::shared_ptr<WaveBattleCallbacks> waveBattle);
+	Game(SceneManager& manager,
+		GameLaunchMode launchMode = GameLaunchMode::NormalPlay);
+
+	Game(SceneManager& manager,
+		std::shared_ptr<WaveBattleCallbacks> waveBattle);
 	void UISet() override;
 	void Init() override;
-	void Update(SceneManager& manager) override;
+	void Update() override;
 	void Draw() override;
 	void DrawOption();
 	void BuildPauseUI();
@@ -135,8 +149,6 @@ class Result :public Scene {
 	int elapsed = 0;
 	int minutes = 0;
 
-	int changeflg = 0;
-
 	float goalScale = 0.0f;
 	bool goalScaleBack = false;
 
@@ -146,10 +158,15 @@ class Result :public Scene {
 	void ScaleUpAnimation();
 	void CountUp();
 public:
-	Result(int time, GameLaunchMode launchMode = GameLaunchMode::NormalPlay, GameResult result = GameResult::Win);
+	Result(
+		SceneManager& manager,
+		int time,
+		GameLaunchMode launchMode = GameLaunchMode::NormalPlay,
+		GameResult result = GameResult::Win
+	);
 	void UISet() override;
 	void Init() override;
-	void Update(SceneManager& manager) override;
+	void Update() override;
 	void Draw() override;
 
 	bool ScaleUpEnd() const { return goalScaleBack && goalScale == 1.0f; }
@@ -166,10 +183,10 @@ class Create : public Scene {
 	// 2026-05-27: エディター変更後にタイトルへ戻る前、保存確認を出すため追加。
 	bool confirmSaveOnTitle = false;
 public:
-	Create();
+	explicit Create(SceneManager& manager);
 	void UISet() override;
 	void Init()override;
-	void Update(SceneManager& manager) override;
+	void Update() override;
 	void Draw() override;
 };
 // 設定シーン
@@ -177,9 +194,9 @@ class OptionMenu : public Scene {
 	//別クラスで設定のやつ作成
 	OptionMenuUI optionUI;
 public:
-	OptionMenu();
+	explicit OptionMenu(SceneManager& manager);
 	void UISet() override;
 	void Init()override;
-	void Update(SceneManager& maneger)override;
+	void Update()override;
 	void Draw()override;
 };

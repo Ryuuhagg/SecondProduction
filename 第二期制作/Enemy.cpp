@@ -1,10 +1,11 @@
 #include"Enemy.h"
+#include"Player.h"
 #include"MapLoader.h"
 #include <algorithm>
 #include <cmath>
 
 #pragma region === Enemy ===
-Enemy::Enemy(float speed, int maxHp) : Character(speed, maxHp), m_isActive(false), m_target(nullptr), m_coolDown(1), m_radius(10), m_hurtboxRadius(10), m_targetPos(VGet(0,0,0)) {}
+Enemy::Enemy(float speed, int maxHp) : Character(speed, maxHp), m_isActive(false), m_radius(10), m_targetPos(VGet(0,0,0)) {}
 using namespace EnemyTuning;
 void Enemy::Init(VECTOR pos) {
     m_isActive = true;
@@ -32,7 +33,7 @@ void Enemy::Update() {
     {
         --m_stanFlame;
     }
-    else
+    else if (!IsWindingUp())
     {
         Move();
     }
@@ -53,8 +54,8 @@ void Enemy::Draw() {
         const COLOR_F oldAmbient = MV1GetAmbColorScale(handle);
 
         MV1SetPosition(handle, pos);
-        MV1SetRotationXYZ(handle, VGet(0.0f, m_facingAngle + DX_PI_F, 0.0f));
-        MV1SetDifColorScale(handle, GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
+        MV1SetRotationXYZ(handle, AttackRotation(m_facingAngle + DX_PI_F));
+        MV1SetDifColorScale(handle, AttackTint());
         MV1SetAmbColorScale(handle, GetColorF(1.0f, 1.0f, 1.0f, 1.0f));
         MV1DrawModel(handle);
 
@@ -84,6 +85,7 @@ void Enemy::Draw() {
 
 void Enemy::ApplyHit(const AttackData& data) {
     Damage(data.power);
+    m_windupRemaining = 0.0f;
 
     m_stanFlame = data.stunFrames;
     m_knockback = data.knockback;
@@ -98,24 +100,15 @@ void Enemy::ApplyHit(const AttackData& data) {
 
 bool Enemy::IsHitBy(const AttackData& data) const
 {
-    // ìGÇÃíÜêSÇæÇØÇ≈Ç»Ç≠îºåaè„Ç‡í≤Ç◊ÅAå©ÇΩñ⁄ÇÃí[Ç≈Ç‡çUåÇÇ™ìñÇΩÇÈÇÊÇ§Ç…Ç∑ÇÈÅB
-    if (data.Contains(pos))
-        return true;
-
-    constexpr float diagonal = 0.70710678f;
-    const VECTOR offsets[] = {
-        VGet(m_hurtboxRadius, 0.0f, 0.0f), VGet(-m_hurtboxRadius, 0.0f, 0.0f),
-        VGet(0.0f, 0.0f, m_hurtboxRadius), VGet(0.0f, 0.0f, -m_hurtboxRadius),
-        VGet(m_hurtboxRadius * diagonal, 0.0f, m_hurtboxRadius * diagonal),
-        VGet(m_hurtboxRadius * diagonal, 0.0f, -m_hurtboxRadius * diagonal),
-        VGet(-m_hurtboxRadius * diagonal, 0.0f, m_hurtboxRadius * diagonal),
-        VGet(-m_hurtboxRadius * diagonal, 0.0f, -m_hurtboxRadius * diagonal)
-    };
-    for (const VECTOR offset : offsets)
-        if (data.Contains(VAdd(pos, offset)))
-            return true;
-    return false;
+    return data.IntersectsCircle(pos, m_radius);
 }
+
+void Enemy::DrawCollisionDebug() const
+{
+    DrawDebugRing(pos, attackRadius, GetColor(255, 55, 100));
+    DrawDebugRing(pos, m_radius, GetColor(255, 110, 60));
+}
+
 void ResolveEnemyRepulsion(Enemy& a, Enemy& b)
 {
     if (!a.IsActive() || !b.IsActive())
@@ -130,8 +123,9 @@ void ResolveEnemyRepulsion(Enemy& a, Enemy& b)
 
     const VECTOR direction = distance <= 0.001f ? VGet(1.0f, 0.0f, 0.0f) : VNorm(diff);
     const VECTOR push = VScale(direction, (minDistance - distance) * 0.5f);
-    a.AddPosition(VScale(push, -1.0f));
-    b.AddPosition(push);
+    // Keep the warning centered on the actual strike until it resolves.
+    if (!a.IsWindingUp()) a.AddPosition(VScale(push, b.IsWindingUp() ? -2.0f : -1.0f));
+    if (!b.IsWindingUp()) b.AddPosition(VScale(push, a.IsWindingUp() ? 2.0f : 1.0f));
 }
 
 void Enemy::MoveTowardTarget(float stopDistance)
@@ -152,10 +146,6 @@ void Enemy::SetTargetPosition(VECTOR targetPos)
     m_targetPos = targetPos;
 }
 
-void Enemy::SetTarget(Damageable* target) {
-    m_target = target;
-}
-
 #pragma endregion
 
 #pragma region MeleeEnemy
@@ -169,34 +159,84 @@ void EnemyMelee::Init(VECTOR startPos){
     m_attack = 10;
     m_isActive = true;
     m_radius = 20;
-    m_hurtboxRadius = m_radius * 1.25f;
 
-    m_coolDown.SetInterval(1000);
+    m_windupRemaining = m_cooldownRemaining = 0.0f;
+    m_attackAnimationRemaining = 0;
 }
 
-void EnemyMelee::Attack() {
-    if (m_target == nullptr)
+void Enemy::UpdateAttack(Player& player, float seconds)
+{
+    m_cooldownRemaining = (std::max)(0.0f, m_cooldownRemaining - seconds);
+    if (!IsActive() || !IsAlive() || !player.IsAlive() ||
+        m_stanFlame > 0 || m_knockbackTime > 0 ||
+        static_cast<int>(pos.y / BLOCK_SIZE) != player.GetLayer()) {
+        m_windupRemaining = 0.0f;
         return;
+    }
 
-    m_target->Damage(m_attack);
+    AttackData attack;
+    attack.shape = AttackShape::Circle;
+    attack.position = pos;
+    attack.range = attackRadius;
+
+    if (!IsWindingUp()) {
+        if (m_cooldownRemaining > 0.0f || !player.IsHitBy(attack)) return;
+        const VECTOR direction = VSub(player.GetPosition(), pos);
+        m_facingAngle = atan2f(direction.x, direction.z);
+        m_attackAnimationRemaining = 0;
+        m_windupRemaining = windupSeconds;
+        return;
+    }
+
+    // Leaving the circle dodges the strike, but does not cancel the swing.
+    m_windupRemaining = (std::max)(0.0f, m_windupRemaining - seconds);
+    if (IsWindingUp()) return;
+    m_cooldownRemaining = cooldownSeconds;
     m_attackAnimationRemaining = attackAnimationFrames;
+    if (player.IsHitBy(attack)) player.Damage(m_attack);
+}
+
+VECTOR Enemy::AttackRotation(float yaw) const
+{
+    const float swing = static_cast<float>(m_attackAnimationRemaining) / attackAnimationFrames;
+    return VGet(0.22f * WindupProgress() - 0.30f * swing, yaw, 0.0f);
+}
+
+COLOR_F Enemy::AttackTint() const
+{
+    const float shade = IsWindingUp() ? 0.75f - 0.5f * WindupProgress() : 1.0f;
+    return GetColorF(1.0f, shade, shade, 1.0f);
+}
+
+void Enemy::DrawAttackWarning() const
+{
+    if (!IsActive() || !IsAlive() || !IsWindingUp()) return;
+    const VECTOR center = ConvWorldPosToScreenPos(pos);
+    if (center.z < 0.0f || center.z > 1.0f) return;
+    const float progress = WindupProgress();
+    int mode, alpha;
+    GetDrawBlendMode(&mode, &alpha);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 38 + static_cast<int>(65 * progress));
+    VECTOR prev = ConvWorldPosToScreenPos(VAdd(pos, VGet(attackRadius, 0, 0)));
+    for (int i = 1; i <= 48; ++i) {
+        const float angle = 2.0f * DX_PI_F * i / 48;
+        const VECTOR next = ConvWorldPosToScreenPos(VAdd(pos,
+            VGet(attackRadius * cosf(angle), 0, attackRadius * sinf(angle))));
+        if (prev.z >= 0 && prev.z <= 1 && next.z >= 0 && next.z <= 1)
+            DrawTriangle(static_cast<int>(center.x), static_cast<int>(center.y),
+                static_cast<int>(prev.x), static_cast<int>(prev.y),
+                static_cast<int>(next.x), static_cast<int>(next.y), GetColor(255, 20, 25), TRUE);
+        prev = next;
+    }
+    SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+    DrawDebugRing(pos, attackRadius, GetColor(255, 35, 40));
+    DrawDebugRing(pos, attackRadius * progress, GetColor(255, 210, 120));
+    SetDrawBlendMode(mode, alpha);
 }
 
 void EnemyMelee::Move()
 {
-    VECTOR direction = VSub(m_targetPos, pos);
-    direction.y = 0.0f;
-    if (VSize(direction) <= m_moveStopDistance)
-    {
-        if (m_coolDown.IsReady())
-        {
-            Attack();
-            m_coolDown.Reset();
-        }
-        return;
-    }
     MoveTowardTarget(m_moveStopDistance);
 }
-
 
 #pragma endregion

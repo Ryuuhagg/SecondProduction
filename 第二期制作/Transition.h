@@ -17,6 +17,7 @@ class Transition {
 protected:
 	TransitionState state = TransitionState::Enter;
 public:
+	virtual ~Transition() = default;
 	virtual void Update() = 0;
 	virtual void Draw() = 0;
 	virtual bool IsFinished() { return state == TransitionState::Finished; }

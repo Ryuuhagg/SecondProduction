@@ -6,15 +6,30 @@
 #include <algorithm>
 #include <utility>
 
-std::unique_ptr<Scene> CreateWavePlayScene(const std::filesystem::path& dataRoot, std::string& error)
+std::unique_ptr<Scene> CreateWavePlayScene(
+    SceneManager& manager,
+    const std::filesystem::path& dataRoot,
+    std::string& error)
 {
-    auto scene = std::make_unique<PlayScene>();
-    if (!scene->Initialize(dataRoot, error))
+    auto scene = std::make_unique<PlayScene>(manager);
+
+    if (!scene->Initialize(dataRoot, error)) {
         return nullptr;
+    }
+
     return scene;
 }
 
-PlayScene::PlayScene(std::shared_ptr<PlayerEditor> resumedEditor) : editor(std::move(resumedEditor))
+PlayScene::PlayScene(SceneManager& manager)
+    : Scene(manager)
+{
+}
+
+PlayScene::PlayScene(
+    SceneManager& manager,
+    std::shared_ptr<PlayerEditor> resumedEditor)
+    : Scene(manager),
+    editor(std::move(resumedEditor))
 {
     Init();
 }
@@ -40,7 +55,7 @@ void PlayScene::UISet()
 {
 }
 
-void PlayScene::Update(SceneManager& manager)
+void PlayScene::Update()
 {
     const int now = GetNowCount();
     const float seconds = (std::max)(0.0f, (std::min)(0.1f, (now - previousTime) / 1000.0f));
@@ -53,8 +68,9 @@ void PlayScene::Update(SceneManager& manager)
         auto callbacks = std::make_shared<WaveBattleCallbacks>();
         callbacks->initializePlayer = [sharedEditor](Player& battlePlayer) { sharedEditor->InitializeBattlePlayer(battlePlayer); };
         callbacks->respawnPlayer = [sharedEditor](Player& battlePlayer) { sharedEditor->RespawnBattlePlayer(battlePlayer); };
-        callbacks->update = [sharedEditor](float delta, Player& battlePlayer) { sharedEditor->UpdateBattle(delta, battlePlayer); };
+        callbacks->update = [sharedEditor](float delta, Player& battlePlayer) { return sharedEditor->UpdateBattle(delta, battlePlayer); };
         callbacks->drawObjects = [sharedEditor]() { sharedEditor->DrawBattleObjects(); };
+        callbacks->drawEnemyCollision = [sharedEditor]() { sharedEditor->DrawEnemyCollisionDebug(); };
         callbacks->finished = [sharedEditor]() { return sharedEditor->BattleFinished(); };
         callbacks->gameOver = [sharedEditor]() { return sharedEditor->BattleGameOver(); };
         callbacks->waveNumber = [sharedEditor]() { return sharedEditor->WaveNumber(); };
@@ -64,13 +80,17 @@ void PlayScene::Update(SceneManager& manager)
         callbacks->baseMaxHP = [sharedEditor]() { return sharedEditor->BaseMaxHP(); };
         callbacks->returnToPreparation = [sharedEditor](SceneManager& sceneManager)
         {
-            sceneManager.ChangeScene(std::make_unique<PlayScene>(sharedEditor), std::make_unique<Slide>());
+            sceneManager.ChangeScene<PlayScene, Slide>(sharedEditor);
         };
-        manager.ChangeScene(std::make_unique<Game>(std::move(callbacks)), std::make_unique<Slide>());
+        callbacks->updateLockOn = [sharedEditor](Player& battlePlayer)
+        {
+            sharedEditor->UpdateBattleLockOn(battlePlayer);
+        };
+        manager.ChangeScene<Game, Slide>(std::move(callbacks));
         return;
     }
     if (Input::IsKeyTrigger(KEY_INPUT_ESCAPE) && !developerEditorHadControl && !editor->DeveloperEditorActive())
-        manager.ChangeScene(std::make_unique<Select>(), std::make_unique<Slide>());
+        manager.ChangeScene<Select, Slide>();
 }
 
 void PlayScene::Draw()
@@ -83,3 +103,4 @@ bool PlayScene::CaptureSmokeTest(const std::string& path)
 {
     return editor && editor->CaptureSmokeTest(path);
 }
+

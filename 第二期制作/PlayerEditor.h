@@ -17,10 +17,13 @@ public:
 	void Update(float seconds, bool updateInput = true);
 	void SetExternalBattle(bool value) { externalBattle = value; }
 	bool TakeBattleRequest() { const bool requested = battleRequested; battleRequested = false; return requested; }
-	void UpdateBattle(float seconds, Player& battlePlayer);
+	int UpdateBattle(float seconds, Player& battlePlayer);
 	void InitializeBattlePlayer(Player& battlePlayer) const;
 	void RespawnBattlePlayer(Player& battlePlayer) const;
 	void DrawBattleObjects() const;
+	void DrawEnemyCollisionDebug() const {
+		wavePlayback.GetEnemyManager().DrawCollisionDebug(Map::currentLayer);
+	}
 	bool BattleFinished() const { return waveManager.Phase() != WavePhase::Battle; }
 	bool BattleGameOver() const { return waveManager.Phase() == WavePhase::GameOver; }
 	int WaveNumber() const { return waveManager.Wave(); }
@@ -33,6 +36,8 @@ public:
 	void Draw();
 	// --smoke専用の動作確認。購入・通貨不足・マス選択・描画を検証し、画像を保存する。
 	bool CaptureSmokeTest(const std::string& path);
+
+	void UpdateBattleLockOn(Player& battlePlayer);
 
 private:
 	void SyncSelection();

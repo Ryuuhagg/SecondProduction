@@ -1109,6 +1109,12 @@ static bool CanStandPlayerPosition(
     return true;
 }
 
+bool ProjectileBlocked(VECTOR point, float radius, int layer)
+{
+    return !IsMapPosValid(layer, WorldToCell(point.z), WorldToCell(point.x)) ||
+           HitMapObjects(layer, point.x, point.z, radius, point.y);
+}
+
 bool CanCameraMoveWorldPosition(float worldX, float worldZ, float radius, float currentY)
 {
     if (!IsMapPosValid(0, WorldToCell(worldZ), WorldToCell(worldX)))
