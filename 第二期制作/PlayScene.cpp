@@ -51,7 +51,11 @@ void PlayScene::Update(SceneManager& manager)
     {
         auto sharedEditor = editor;
         auto callbacks = std::make_shared<WaveBattleCallbacks>();
-        callbacks->initializePlayer = [sharedEditor](Player& battlePlayer) { sharedEditor->InitializeBattlePlayer(battlePlayer); };
+        callbacks->initializePlayer = [sharedEditor](Player& battlePlayer)
+        {
+            sharedEditor->SyncPlacedWallsToGameMap();
+            sharedEditor->InitializeBattlePlayer(battlePlayer);
+        };
         callbacks->respawnPlayer = [sharedEditor](Player& battlePlayer) { sharedEditor->RespawnBattlePlayer(battlePlayer); };
         callbacks->update = [sharedEditor](float delta, Player& battlePlayer) { sharedEditor->UpdateBattle(delta, battlePlayer); };
         callbacks->drawObjects = [sharedEditor]() { sharedEditor->DrawBattleObjects(); };

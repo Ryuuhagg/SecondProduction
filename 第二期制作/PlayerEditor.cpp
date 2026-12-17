@@ -5,6 +5,10 @@
 #include <cmath>
 #include <filesystem>
 #include <cstring>
+extern int GameWallMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameWallRotA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameWallColorMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+
 
 // 必要なCSVとモデルを読み、固定マップに購入で上書きしてはいけない位置を登録する。
 bool PlayerEditor::Initialize(const std::string& catalog, const std::string& mapName, std::string& error, bool placementOnlyMode)
@@ -90,10 +94,6 @@ bool PlayerEditor::Initialize(const std::string& catalog, const std::string& map
 		error = "The map has no empty floor cell";
 		return false;
 	}
-	// 敵の出現点と仮プレイヤーの位置を予約する。購入した設置物で開始位置を塞がないため。
-	for (const auto& spawn : waveData.spawns)
-		if (spawn.layer == Map::currentLayer)
-			build.SetBlocked(spawn.x, spawn.z, true);
 
     // 最初は拠点の3マス下を候補にする。床や壁に重なる場合は空きマスへずらす。
     int playerX = arenaDraw.PlayerX(build.BaseX()), playerZ = arenaDraw.PlayerZ(build.BaseY());
@@ -227,8 +227,8 @@ void PlayerEditor::MoveCursor(float seconds)
 		GetJoypadAnalogInput(&ax, &az, DX_INPUT_PAD1);
 	// 正方向が押されていれば1、負方向が押されていれば1を引く。両方なら0になる。
 	// スティックは±500を超えて初めて入力とみなし、小さい揺れではカーソルを動かさない。
-	const int dx = (Input::IsKeyPressed(KEY_INPUT_D) || PadPressed(PAD_INPUT_RIGHT) || ax > 500) -
-	               (Input::IsKeyPressed(KEY_INPUT_A) || PadPressed(PAD_INPUT_LEFT) || ax < -500);
+	const int dx = (Input::IsKeyPressed(KEY_INPUT_A) || PadPressed(PAD_INPUT_LEFT) || ax < -500) -
+	               (Input::IsKeyPressed(KEY_INPUT_D) || PadPressed(PAD_INPUT_RIGHT) || ax > 500);
 	const int dz = (Input::IsKeyPressed(KEY_INPUT_S) || PadPressed(PAD_INPUT_DOWN) || az > 500) -
 	               (Input::IsKeyPressed(KEY_INPUT_W) || PadPressed(PAD_INPUT_UP) || az < -500);
 	// 離したフレームでリピート状態を解除する。次に押したときは待ち時間なしで1マス動ける。
@@ -399,7 +399,11 @@ void PlayerEditor::Update(float seconds, bool updateInput)
         enemyDataEditorMessage.clear();
         return;
     }
+	const WavePhase phaseBeforeTimer = waveManager.Phase();
 	if (!placementOnly) waveManager.Update(seconds);
+	// Timed preparation also needs to launch the external battle scene when its timer expires.
+	if (externalBattle && phaseBeforeTimer == WavePhase::Preparation && waveManager.Phase() == WavePhase::Battle)
+		battleRequested = true;
 	// 時間切れで自動開始した直後から購入を止めるため、WaveManagerの状態を最初にBuildへ渡す。
 	// ウェーブCSVが空でも、配置専用画面として編集できるようにする。
 build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase() == WavePhase::Preparation);
@@ -455,7 +459,7 @@ build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase
     if (!placementOnly && waveManager.Phase() == WavePhase::Battle && !externalBattle)
     {
         if (!wavePlayback.Active())
-            wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY());
+            wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY(), build);
         Angle cameraAngle = {Map::camRotY, Map::camRotX};
         player.SetCameraAngle(cameraAngle);
         if (player.IsAlive())
@@ -505,7 +509,7 @@ void PlayerEditor::UpdateBattle(float seconds, Player& battlePlayer)
     if (waveManager.Phase() != WavePhase::Battle)
         return;
     if (!wavePlayback.Active())
-        wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY());
+        wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY(), build);
     wavePlayback.Update(seconds, battlePlayer, build);
     if (build.BaseHP() == 0)
     {
@@ -520,10 +524,26 @@ void PlayerEditor::UpdateBattle(float seconds, Player& battlePlayer)
     build.SetPreparing(waveManager.Phase() == WavePhase::Preparation);
 }
 
+void PlayerEditor::SyncPlacedWallsToGameMap() const
+{
+	const int layer = Map::currentLayer;
+	for (const auto& object : build.Objects())
+	{
+		const auto* definition = build.FindDefinition(object.definitionId);
+		if (!definition || definition->kind != PlaceableKind::Wall ||
+		    !Map::IsMapPosValid(layer, object.y, object.x))
+			continue;
+		GameWallMapA[layer][object.y][object.x] = definition->modelId;
+		GameWallRotA[layer][object.y][object.x] = object.rotation;
+		GameWallColorMapA[layer][object.y][object.x] = Map::WallColorMapA[layer][object.y][object.x];
+	}
+}
+
 void PlayerEditor::DrawBattleObjects() const
 {
     wavePlayback.Draw(Map::currentLayer);
     DrawTurrets();
+    DrawPlacedWallHPBars();
 }
 
 void PlayerEditor::DrawOverlay() const
@@ -602,6 +622,55 @@ void PlayerEditor::DrawOverlay() const
 }
 
 // 購入済みのタレットと、選択中の仮置きタレットを描く。設置可能かどうかはBuildに問い合わせる。
+void PlayerEditor::DrawPlacedWallHPBars() const
+{
+	const VECTOR cameraPosition = GetCameraPosition();
+	for (const auto& object : build.Objects())
+	{
+		const auto* definition = build.FindDefinition(object.definitionId);
+		if (!definition || definition->kind != PlaceableKind::Wall || definition->hp <= 0 || object.hp >= definition->hp)
+			continue;
+		const VECTOR wallPosition = VGet(Map::CellToWorldCenter(object.x), Map::currentLayer * BLOCK_SIZE,
+		                                 Map::CellToWorldCenter(object.y));
+		VECTOR towardCamera = VSub(cameraPosition, wallPosition);
+		const float cameraDistance = VSize(towardCamera);
+		if (cameraDistance > 0.001f)
+			towardCamera = VScale(towardCamera, 1.0f / cameraDistance);
+		else
+			towardCamera = VGet(0.0f, 0.0f, -1.0f);
+		VECTOR right = VGet(towardCamera.z, 0.0f, -towardCamera.x);
+		const float rightLength = VSize(right);
+		if (rightLength > 0.001f)
+			right = VScale(right, 1.0f / rightLength);
+		else
+			right = VGet(1.0f, 0.0f, 0.0f);
+		VECTOR up = VGet(towardCamera.y * right.z - towardCamera.z * right.y,
+		                 towardCamera.z * right.x - towardCamera.x * right.z,
+		                 towardCamera.x * right.y - towardCamera.y * right.x);
+		up = VNorm(up);
+		const float width = 150.0f;
+		const float height = 16.0f;
+		const float ratio = (std::max)(0.0f, (std::min)(1.0f, static_cast<float>(object.hp) / definition->hp));
+		const VECTOR center = VAdd(wallPosition, VGet(0.0f, BLOCK_SIZE * 0.82f, 0.0f));
+		const VECTOR left = VSub(center, VScale(right, width * 0.5f));
+		const VECTOR fullRight = VAdd(center, VScale(right, width * 0.5f));
+		const auto drawQuad = [&](VECTOR edgeLeft, VECTOR edgeRight, unsigned int color, float depth)
+		{
+			const VECTOR offset = VScale(towardCamera, depth);
+			const VECTOR bottomLeft = VAdd(VSub(edgeLeft, VScale(up, height * 0.5f)), offset);
+			const VECTOR bottomRight = VAdd(VSub(edgeRight, VScale(up, height * 0.5f)), offset);
+			const VECTOR topRight = VAdd(VAdd(edgeRight, VScale(up, height * 0.5f)), offset);
+			const VECTOR topLeft = VAdd(VAdd(edgeLeft, VScale(up, height * 0.5f)), offset);
+			DrawTriangle3D(bottomLeft, bottomRight, topRight, color, TRUE);
+			DrawTriangle3D(bottomLeft, topRight, topLeft, color, TRUE);
+		};
+		drawQuad(left, fullRight, GetColor(36, 40, 46), 0.0f);
+		const int red = static_cast<int>(255.0f * (1.0f - ratio));
+		const int green = static_cast<int>(210.0f * ratio);
+		drawQuad(left, VAdd(left, VScale(right, width * ratio)), GetColor(red, green, 55), 1.0f);
+	}
+}
+
 void PlayerEditor::DrawTurrets() const
 {
 	for (size_t index = 0; index < build.Objects().size(); ++index)
@@ -648,6 +717,7 @@ void PlayerEditor::Draw()
 	if (!placementOnly && waveManager.Phase() == WavePhase::Battle)
 		wavePlayback.Draw(Map::currentLayer);
 	DrawTurrets();
+	DrawPlacedWallHPBars();
 
 	// 素材読込のShift-JISからUI用UTF-8へ戻してから、日本語のHUDを描く。
 	SetUseCharCodeFormat(DX_CHARCODEFORMAT_SHIFTJIS);

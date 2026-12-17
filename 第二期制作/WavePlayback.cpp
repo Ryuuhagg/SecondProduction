@@ -9,6 +9,10 @@
 #include <queue>
 #include <utility>
 
+extern int GameWallMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameWallRotA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameWallColorMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+
 namespace
 {
 // 移動範囲を1タイル以内に保ち、大きいモデルでも端の出現位置から移動できるようにする。
@@ -23,7 +27,7 @@ float EnemyHurtboxRadius(float size)
 }
 }
 
-void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, int goalZ)
+void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, int goalZ, const Build& build)
 {
 	Stop();
 	settings = &data;
@@ -38,7 +42,7 @@ void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, i
 			continue;
 		const auto* definition = data.FindEnemy(spawn.enemyId);
 		const float radius = definition ? EnemyMovementRadius(definition->size) : 80.0f;
-		queues.push_back({spawn, spawn.count, 0.0f, FindPath(spawn.x, spawn.z, spawn.layer, radius)});
+		queues.push_back({spawn, spawn.count, 0.0f, FindPath(spawn.x, spawn.z, spawn.layer, radius, build)});
 		totalCount += spawn.count;
 		pendingCount += spawn.count;
 	}
@@ -66,7 +70,7 @@ void WavePlayback::Stop()
     active = false;
 }
 
-std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, int layer, float radius) const
+std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, int layer, float radius, const Build& build) const
 {
     std::vector<std::pair<int, int>> path;
     if (!Map::IsMapPosValid(layer, startZ, startX) || !Map::IsMapPosValid(layer, baseZ, baseX))
@@ -75,6 +79,9 @@ std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, 
     {
         if (!Map::IsMapPosValid(layer, z, x) || Map::FloorMap[layer][z][x] < 0)
             return false;
+        // Player-placed walls stay in the route so enemies can reach and destroy them.
+        if (build.HasWallAt(x, z))
+            return true;
         if (Map::CanStand(Map::CellToWorldCenter(x), Map::CellToWorldCenter(z), radius, layer))
             return true;
         // ゴールが拠点イベントのマスなら通行を許可する。ただし、固体障害物がある場合は許可しない。
@@ -257,6 +264,31 @@ void WavePlayback::UpdateTurrets(float seconds, Build& build)
 
 void WavePlayback::MoveEnemies(float seconds, Build& build)
 {
+    // Enemies break player-placed walls on their route, then continue along the same path.
+    for (auto& enemy : enemies)
+    {
+        if (!enemy.combat->IsActive() || enemy.path.empty())
+            continue;
+        enemy.wallAttackCooldown = (std::max)(0.0f, enemy.wallAttackCooldown - seconds);
+        const size_t targetIndex = (std::min)(enemy.pathIndex + 1, enemy.path.size() - 1);
+        const auto& targetCell = enemy.path[targetIndex];
+        if (build.HasWallAt(targetCell.first, targetCell.second) && enemy.wallAttackCooldown <= 0.0f)
+        {
+            build.DamageWallAt(targetCell.first, targetCell.second, (std::max)(1, enemy.definition.damage));
+            if (!build.HasWallAt(targetCell.first, targetCell.second))
+            {
+                const int layer = static_cast<int>(enemy.combat->GetPosition().y / BLOCK_SIZE);
+                Map::WallMapA[layer][targetCell.second][targetCell.first] = -1;
+                Map::WallRotA[layer][targetCell.second][targetCell.first] = 0;
+                Map::WallColorMapA[layer][targetCell.second][targetCell.first] = 0;
+                GameWallMapA[layer][targetCell.second][targetCell.first] = -1;
+                GameWallRotA[layer][targetCell.second][targetCell.first] = 0;
+                GameWallColorMapA[layer][targetCell.second][targetCell.first] = 0;
+            }
+            enemy.wallAttackCooldown = 1.0f;
+        }
+    }
+
     enemyManager.UpdateCustom([&](Enemy& managedEnemy, std::size_t enemyIndex)
     {
         if (enemyIndex >= enemies.size())
@@ -265,6 +297,10 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
         if (enemy.path.empty())
             return;
         const VECTOR position = managedEnemy.GetPosition();
+        const size_t nextIndex = (std::min)(enemy.pathIndex + 1, enemy.path.size() - 1);
+        const auto& nextCell = enemy.path[nextIndex];
+        if (build.HasWallAt(nextCell.first, nextCell.second))
+            return;
         while (enemy.pathIndex + 1 < enemy.path.size())
         {
             const auto& nextWaypoint = enemy.path[enemy.pathIndex + 1];
@@ -386,20 +422,47 @@ void WavePlayback::DrawEnemy(const RuntimeEnemy& enemy) const
 	const float scale = (std::max)(0.75f, enemy.definition.size);
 	const float barWidth = (std::min)(360.0f, 150.0f * scale);
 	const float barHeight = 18.0f;
-	const float barDepth = 24.0f;
-	const float barY = position.y + 300.0f * scale;
+	const float barY = 100.0f;
 	const float hpRate = (std::max)(0.0f, (std::min)(1.0f,
 		static_cast<float>(enemy.combat->GetHp()) / (std::max)(1, enemy.combat->GetMaxHp())));
-	const float left = position.x - barWidth * 0.5f;
-	const float front = position.z - barDepth * 0.5f;
-	DrawCube3D(VGet(left, barY, front), VGet(left + barWidth, barY + barHeight, front + barDepth),
-	           GetColor(36, 40, 46), GetColor(15, 17, 20), TRUE);
+
+	// Face the HP bar toward the camera while keeping it upright on screen.
+	VECTOR towardCamera = VSub(GetCameraPosition(), position);
+	const float cameraDistance = VSize(towardCamera);
+	if (cameraDistance > 0.001f)
+		towardCamera = VScale(towardCamera, 1.0f / cameraDistance);
+	else
+		towardCamera = VGet(0.0f, 0.0f, -1.0f);
+	VECTOR barRight = VGet(towardCamera.z, 0.0f, -towardCamera.x);
+	const float rightLength = VSize(barRight);
+	if (rightLength > 0.001f)
+		barRight = VScale(barRight, 1.0f / rightLength);
+	else
+		barRight = VGet(1.0f, 0.0f, 0.0f);
+	VECTOR barUp = VGet(towardCamera.y * barRight.z - towardCamera.z * barRight.y,
+	                    towardCamera.z * barRight.x - towardCamera.x * barRight.z,
+	                    towardCamera.x * barRight.y - towardCamera.y * barRight.x);
+	barUp = VNorm(barUp);
+	const VECTOR barCenter = VAdd(position, VGet(0.0f, barY + barHeight * 0.5f, 0.0f));
+	const VECTOR leftCenter = VSub(barCenter, VScale(barRight, barWidth * 0.5f));
+	const VECTOR rightCenter = VAdd(barCenter, VScale(barRight, barWidth * 0.5f));
+	const auto drawBarQuad = [&](VECTOR left, VECTOR right, unsigned int color, float towardOffset)
+	{
+		const VECTOR cameraOffset = VScale(towardCamera, towardOffset);
+		const VECTOR bottomLeft = VAdd(VSub(left, VScale(barUp, barHeight * 0.5f)), cameraOffset);
+		const VECTOR bottomRight = VAdd(VSub(right, VScale(barUp, barHeight * 0.5f)), cameraOffset);
+		const VECTOR topRight = VAdd(VAdd(right, VScale(barUp, barHeight * 0.5f)), cameraOffset);
+		const VECTOR topLeft = VAdd(VAdd(left, VScale(barUp, barHeight * 0.5f)), cameraOffset);
+		DrawTriangle3D(bottomLeft, bottomRight, topRight, color, TRUE);
+		DrawTriangle3D(bottomLeft, topRight, topLeft, color, TRUE);
+	};
+	drawBarQuad(leftCenter, rightCenter, GetColor(36, 40, 46), 0.0f);
 	if (hpRate > 0.0f)
 	{
 		const int red = static_cast<int>(255.0f * (1.0f - hpRate));
 		const int green = static_cast<int>(210.0f * hpRate);
-		DrawCube3D(VGet(left, barY, front), VGet(left + barWidth * hpRate, barY + barHeight, front + barDepth),
-		           GetColor(red, green, 55), GetColor(red / 2, green / 2, 25), TRUE);
+		const VECTOR fillRight = VAdd(leftCenter, VScale(barRight, barWidth * hpRate));
+		drawBarQuad(leftCenter, fillRight, GetColor(red, green, 55), 1.0f);
 	}
 
 }

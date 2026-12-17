@@ -175,6 +175,32 @@ bool Build::SetBlocked(int x, int y, bool blocked)
 }
 
 // 拠点位置の変更は設置開始前だけ許可する。旧位置の予約を外し、新しい位置を予約する。
+bool Build::HasWallAt(int x, int y) const
+{
+	return std::any_of(placedObjects.begin(), placedObjects.end(), [&](const PlacedObject& placed)
+	{
+		const auto* definition = FindDefinition(placed.definitionId);
+		return placed.x == x && placed.y == y && definition && definition->kind == PlaceableKind::Wall;
+	});
+}
+
+bool Build::DamageWallAt(int x, int y, int damage)
+{
+	if (damage <= 0)
+		return false;
+	auto object = std::find_if(placedObjects.begin(), placedObjects.end(), [&](const PlacedObject& placed)
+	{
+		const auto* definition = FindDefinition(placed.definitionId);
+		return placed.x == x && placed.y == y && definition && definition->kind == PlaceableKind::Wall;
+	});
+	if (object == placedObjects.end())
+		return false;
+	object->hp = (std::max)(0, object->hp - damage);
+	if (object->hp == 0)
+		placedObjects.erase(object);
+	return true;
+}
+
 bool Build::ConfigureBaseCell(int x, int y)
 {
 	if (!Inside(x, y) || !placedObjects.empty())

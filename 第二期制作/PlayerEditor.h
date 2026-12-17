@@ -21,6 +21,7 @@ public:
 	void InitializeBattlePlayer(Player& battlePlayer) const;
 	void RespawnBattlePlayer(Player& battlePlayer) const;
 	void DrawBattleObjects() const;
+	void SyncPlacedWallsToGameMap() const;
 	bool BattleFinished() const { return waveManager.Phase() != WavePhase::Battle; }
 	bool BattleGameOver() const { return waveManager.Phase() == WavePhase::GameOver; }
 	int WaveNumber() const { return waveManager.Wave(); }
@@ -49,6 +50,7 @@ private:
 	void DrawEnemyDataEditor() const;
 	void DrawEnemySpawnPlacementPreview() const;
 	void DrawTurrets() const;
+	void DrawPlacedWallHPBars() const;
 	bool PadPressed(int button) const;
 	bool PadTrigger(int button) const;
 	// 床・装飾・拠点などが購入操作で書き換わっていないか、テスト用のハッシュ値で確認する。

@@ -12,7 +12,7 @@
 class WavePlayback
 {
 public:
-	void Start(const WaveData& data, int wave, int baseLayer, int baseX, int baseZ);
+	void Start(const WaveData& data, int wave, int baseLayer, int baseX, int baseZ, const Build& build);
 	void Stop();
 	void Update(float seconds, Player& player, Build& build);
 	void Draw(int visibleLayer) const;
@@ -47,10 +47,11 @@ private:
 		std::vector<std::pair<int, int>> path;
 		size_t pathIndex = 0;
 		float attackCooldown = 0.0f;
+		float wallAttackCooldown = 0.0f;
 	};
 
 	void SpawnDueEnemies();
-	std::vector<std::pair<int, int>> FindPath(int startX, int startZ, int layer, float radius) const;
+	std::vector<std::pair<int, int>> FindPath(int startX, int startZ, int layer, float radius, const Build& build) const;
 	void MoveEnemies(float seconds, Build& build);
 	void ApplyPlayerAttack(const Player& player, Build& build);
 	void ApplyEnemyContact(float seconds, Player& player);

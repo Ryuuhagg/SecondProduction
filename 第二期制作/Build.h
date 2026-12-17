@@ -123,6 +123,8 @@ public:
 		return isPreparing;
 	}
 	bool Blocked(int x, int y) const;
+	bool HasWallAt(int x, int y) const;
+	bool DamageWallAt(int x, int y, int damage);
 
 private:
 	bool Inside(int x, int y) const;
