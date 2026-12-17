@@ -14,7 +14,8 @@ class WavePlayback
 public:
 	void Start(const WaveData& data, int wave, int baseLayer, int baseX, int baseZ, const Build& build);
 	void Stop();
-	void Update(float seconds, Player& player, Build& build);
+	// Returns the requested hit stop in milliseconds.
+	int Update(float seconds, Player& player, Build& build);
 	void Draw(int visibleLayer) const;
 
 	bool Active() const { return active; }
@@ -46,14 +47,17 @@ private:
 		EnemyMelee* combat = nullptr;
 		std::vector<std::pair<int, int>> path;
 		size_t pathIndex = 0;
+<<<<<<< HEAD
 		float attackCooldown = 0.0f;
 		float wallAttackCooldown = 0.0f;
+=======
+>>>>>>> develop
 	};
 
 	void SpawnDueEnemies();
 	std::vector<std::pair<int, int>> FindPath(int startX, int startZ, int layer, float radius, const Build& build) const;
 	void MoveEnemies(float seconds, Build& build);
-	void ApplyPlayerAttack(const Player& player, Build& build);
+	void CollectPlayerDefeats(Build& build);
 	void ApplyEnemyContact(float seconds, Player& player);
 	void UpdateTurrets(float seconds, Build& build);
 	void DrawEnemy(const RuntimeEnemy& enemy) const;

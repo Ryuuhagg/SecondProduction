@@ -2,6 +2,9 @@
 #include"MapLoader.h"
 #include"Input.h"
 #include"GameObjects.h"
+#include"Enemy.h"
+#include"EnemyManager.h"
+
 #pragma region === Player ===
 Player::Player() :Character(10, 10000), m_normalAttackCoolDown(1000), m_skill1CoolDown(1000),m_skill2CoolDown(1000)
 {
@@ -12,12 +15,16 @@ Player::~Player() {
 }
 
 void Player::Init() {
+    m_isAttacking = m_hitPending = m_attackTriggered = false;
+    m_attackTimer.Stop();
+    m_hitStopTimer.Stop();
     ChangeModel(warrior);
     MV1SetScale(m_model, VGet(0.5f, 0.5f, 0.5f));
     pos = GetStartPosition();
 
     angle = { 0.0f, 1.5f };
-    SetJob(JobType::Warrior);
+    ClearLockOn();
+    SetJob(m_jobType);
 }
 
 void Player::Init(VECTOR startPosition, int layer) {
@@ -32,22 +39,45 @@ void Player::Respawn(VECTOR startPosition, int layer) {
     m_hp = m_maxHp;
     m_isAttacking = false;
     m_attackTriggered = false;
-    m_triggeredAttackType = PlayerAttackType::None;
+    m_hitPending = false;
+    m_hitStopTimer.Stop();
     m_attackTimer.Stop();
+}
+
+void Player::StartHitStop(int ms) {
+    if (ms <= 0 || m_hitStopTimer.IsRunning()) return;
+    m_hitStopStart = GetNowCount();
+    m_hitStopTimer.Start(ms);
+    m_attackTimer.Pause();
+}
+
+bool Player::UpdateHitStop() {
+    if (!m_hitStopTimer.IsRunning()) return false;
+    if (!m_hitStopTimer.IsFinished()) return true;
+
+    const int elapsed = GetNowCount() - m_hitStopStart;
+    m_hitStopTimer.Stop();
+    m_attackTimer.Resume();
+    m_normalAttackCoolDown.Delay(elapsed);
+    m_skill1CoolDown.Delay(elapsed);
+    m_skill2CoolDown.Delay(elapsed);
+    return false;
 }
 
 void Player::Update() {
     m_attackTriggered = false;
-    m_triggeredAttackType = PlayerAttackType::None;
     m_isMoving = false;
     
 
+    if (!m_isAttacking && Input::IsKeyTrigger(KEY_INPUT_F4))
+        SetJob(m_jobType == JobType::Mage ? JobType::Warrior : JobType::Mage);
+
     if (Input::IsActionTrigger(Action::Attack)) {
-        NormalAttack(WarriorSwingAttackArea);
+        NormalAttack(m_jobType == JobType::Mage ? MageNormalAttack : WarriorSwingAttackArea);
     }
 
     if (Input::IsActionTrigger(Action::Skill1)) {
-        Skill1(WarriorSlamAttackArea);
+        Skill1(m_jobType == JobType::Mage ? MageBlastAttack : WarriorSlamAttackArea);
     }
 
     if (Input::IsActionTrigger(Action::Skill2)) {
@@ -63,12 +93,6 @@ void Player::Update() {
     MV1SetPosition(m_model, pos);
     MV1SetRotationXYZ(m_model, VGet(0, angle.x + DX_PI_F, 0));
 
-
-    if (m_isAttacking && m_attackTimer.IsFinished()) {
-        m_isAttacking = false;
-        m_attackTimer.Stop();
-    }
-
 }
 
 void Player::Draw() {
@@ -79,17 +103,8 @@ void Player::Draw() {
     MV1DrawModel(m_model);
     SetLightEnable(oldLighting);
     SetUseLighting(TRUE);
-    switch (m_triggeredAttackType) {
-    case PlayerAttackType::Normal:
-        DrawAttackArea(m_normalAttackData);
-        break;
-    case PlayerAttackType::Skill1:
-        DrawAttackArea(m_skill1AttackData);
-        break;
-    case PlayerAttackType::Skill2:
-        DrawAttackArea(m_skill2AttackData);
-        break;
-    }
+    if (m_attackTriggered && m_attackData.moveType == AttackMoveType::None)
+        DrawAttackArea(m_attackData);
 }
 
 void Player::Move() {
@@ -111,7 +126,7 @@ void Player::Move() {
         moveZ /= length;
     }
 
-    if (length > 0.1f) {
+    if (length > 0.1f && !IsLockingOn()) {
         angle.x = atan2f(moveX, moveZ);
     }
 
@@ -135,61 +150,77 @@ void Player::Move() {
 
 }
 
-void Player::NormalAttack(const AttackData& data) {
-    if (!m_normalAttackCoolDown.IsReady()) {
-        return;
-    }
-    m_attackTriggered = true;
-    m_triggeredAttackType = PlayerAttackType::Normal;
+void Player::BeginAttack(const AttackData& data, Cooldown& cooldown) {
+    if (m_isAttacking || !cooldown.IsReady()) return;
 
-    m_normalAttackData = data;
-
-    m_normalAttackData.position = pos;
-    m_normalAttackData.forward = GetForward();
-    m_normalAttackData.power += m_jobData.attackPower;
-
-    m_normalAttackCoolDown.SetInterval(m_normalAttackData.coolDown);
-    m_normalAttackCoolDown.Reset();
-
+    m_attackData = data;
+    m_attackData.forward = GetForward();
+    m_attackData.power += m_jobData.attackPower;
+    m_hitPending = true;
+    cooldown.SetInterval(data.coolDown);
+    cooldown.Reset();
     StartAttackAnimation(data.animationType);
+}
+
+void Player::NormalAttack(const AttackData& data) {
+    BeginAttack(data, m_normalAttackCoolDown);
 }
 
 void Player::Skill1(const AttackData& data) {
-    if (!m_skill1CoolDown.IsReady()) {
-        return;
-    }
-    m_attackTriggered = true;
-    m_triggeredAttackType = PlayerAttackType::Skill1;
-
-    m_skill1AttackData = data;
-
-    m_skill1AttackData.position = pos;
-    m_skill1AttackData.forward = GetForward();
-    m_skill1AttackData.power += m_jobData.attackPower;
-
-    m_skill1CoolDown.SetInterval(m_skill1AttackData.coolDown);
-    m_skill1CoolDown.Reset();
-
-    StartAttackAnimation(data.animationType);
+    BeginAttack(data, m_skill1CoolDown);
 }
 
 void Player::Skill2(const AttackData& data) {
-    if (!m_skill2CoolDown.IsReady()) {
+    BeginAttack(data, m_skill2CoolDown);
+}
+
+void Player::UpdateLockOn(const EnemyManager& enemyManager)
+{
+    if (Input::IsActionTrigger(Action::LockOn))
+    {
+        if (m_lockOnTarget)
+            m_lockOnTarget = nullptr;
+        else
+            m_lockOnTarget = enemyManager.FindLockOnTarget(
+                pos, GetForward(), m_layer, 600.0f);
+    }
+
+    if (!m_lockOnTarget)
+        return;
+
+    const VECTOR targetPosition = m_lockOnTarget->GetPosition();
+    if (!m_lockOnTarget->IsActive() ||
+        !m_lockOnTarget->IsAlive() ||
+        static_cast<int>(targetPosition.y / BLOCK_SIZE) != m_layer)
+    {
+        m_lockOnTarget = nullptr;
         return;
     }
-    m_attackTriggered = true;
-    m_triggeredAttackType = PlayerAttackType::Skill2;
 
-    m_skill2AttackData = data;
+    VECTOR direction = VSub(targetPosition, pos);
+    direction.y = 0.0f;
+    const float distance = VSize(direction);
+    if (distance <= 0.001f || distance > 600.0f)
+    {
+        m_lockOnTarget = nullptr;
+        return;
+    }
 
-    m_skill2AttackData.position = pos;
-    m_skill2AttackData.forward = GetForward();
-    m_skill2AttackData.power += m_jobData.attackPower;
+    angle.x = atan2f(direction.x, direction.z);
+}
 
-    m_skill2CoolDown.SetInterval(m_skill2AttackData.coolDown);
-    m_skill2CoolDown.Reset();
+void Player::DrawLockOnIndicator() const
+{
+    if (!m_lockOnTarget)
+        return;
 
-    StartAttackAnimation(data.animationType);
+    const VECTOR targetPosition = m_lockOnTarget->GetPosition();
+    const VECTOR markerPosition = VGet(
+        targetPosition.x, targetPosition.y + 220.0f, targetPosition.z);
+
+    DrawSphere3D(
+        markerPosition, 24.0f, 12,
+        GetColor(255, 220, 40), GetColor(255, 255, 255), TRUE);
 }
 
 void Player::ChangeModel(const ModelData& data) {
@@ -266,6 +297,11 @@ void Player::UpdateState() {
 
 void Player::StartAttackAnimation(AttackAnimationType type) {
     switch (type) {
+    case AttackAnimationType::Cast:
+        m_attackTimer.Start(350);
+        m_currentAttackAnimNo = DiagonalAnimation;
+        break;
+
     case AttackAnimationType::Swing:
         m_attackTimer.Start(SwingAttackTime);
         m_currentAttackAnimNo = HorizontalAnimation;
@@ -288,10 +324,7 @@ void Player::StartAttackAnimation(AttackAnimationType type) {
 void Player::UpdateAnimation() {
     int nextAnim = 0;
 
-    float animSpeed = 0.5f;
-    if (m_state == CharaState::Attack||m_state == CharaState::Dash) {
-        animSpeed = 1.0f;
-    }
+    const float animSpeed = m_state == CharaState::Dash ? 1.0f : 0.5f;
 
     switch (m_state) {
     case CharaState::Idle: nextAnim = IdleAnimation; break;
@@ -310,9 +343,25 @@ void Player::UpdateAnimation() {
         m_currentAnimNo = nextAnim;
     }
 
-    float now = MV1GetAttachAnimTime(m_model, m_animeIndex);
-    float total = MV1GetAttachAnimTotalTime(m_model, m_animeIndex);
+    const float total = MV1GetAttachAnimTotalTime(m_model, m_animeIndex);
+    if (m_isAttacking) {
+        const float progress = m_attackTimer.GetProgress();
+        MV1SetAttachAnimTime(m_model, m_animeIndex, total * progress);
 
+        // Check before ending so a slow frame cannot skip the hit.
+        if (m_hitPending && progress >= m_attackData.hitTiming) {
+            m_attackData.position = pos;
+            m_attackTriggered = true;
+            m_hitPending = false;
+        }
+        if (progress >= 1.0f) {
+            m_isAttacking = false;
+            m_attackTimer.Stop();
+        }
+        return;
+    }
+
+    float now = MV1GetAttachAnimTime(m_model, m_animeIndex);
     now += animSpeed;
     now = fmod(now, total);
 
@@ -330,6 +379,7 @@ VECTOR Player::GetForward() const {
 void Player::SetCameraAngle(Angle& a) { C_angle = a; }
 
 void Player::SetJob(JobType job) {
+    m_jobType = job;
     switch (job) {
     case JobType::Warrior:
         m_jobData = Warrior;

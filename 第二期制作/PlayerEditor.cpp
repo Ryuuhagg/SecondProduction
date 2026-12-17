@@ -325,6 +325,7 @@ void PlayerEditor::ShowResult(BuildResult result)
 // 入力を1回更新し、フェーズ・カメラ・選択・購入を処理する。secondsは前フレームからの経過秒数。
 void PlayerEditor::Update(float seconds, bool updateInput)
 {
+    if (!externalBattle && player.UpdateHitStop()) return;
 	// 入力はこの画面内で1回だけ更新する。main側でも更新すると「押した瞬間」の情報が失われるので重複させない。
 	if (updateInput) Input::Update();
     if (enemySpawnPlacementMode)
@@ -462,8 +463,10 @@ build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase
             wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY(), build);
         Angle cameraAngle = {Map::camRotY, Map::camRotX};
         player.SetCameraAngle(cameraAngle);
-        if (player.IsAlive())
-            player.Update();
+		if (player.IsAlive()) {
+			player.UpdateLockOn(wavePlayback.GetEnemyManager());
+			player.Update();
+		}
         else if (build.BaseHP() > 0)
         {
             respawnTimer = (std::max)(0.0f, respawnTimer - seconds);
@@ -472,16 +475,19 @@ build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase
                                     Map::CellToWorldCenter(respawnZ)), Map::currentLayer);
         }
         const bool playerWasAlive = player.IsAlive();
-        wavePlayback.Update(seconds, player, build);
+        const int stopMs = wavePlayback.Complete() ? 0 : wavePlayback.Update(seconds, player, build);
+        if (stopMs > 0) { player.StartHitStop(stopMs); return; }
         if (playerWasAlive && !player.IsAlive())
             respawnTimer = PlayerRespawnDelay;
         if (build.BaseHP() == 0)
         {
+			player.ClearLockOn();
             wavePlayback.Stop();
             waveManager.EndGame();
         }
         else if (wavePlayback.Complete())
         {
+			player.ClearLockOn();
             wavePlayback.Stop();
             waveManager.FinishBattle();
         }
@@ -504,24 +510,33 @@ void PlayerEditor::RespawnBattlePlayer(Player& battlePlayer) const
                               Map::CellToWorldCenter(respawnZ)), Map::currentLayer);
 }
 
-void PlayerEditor::UpdateBattle(float seconds, Player& battlePlayer)
+int PlayerEditor::UpdateBattle(float seconds, Player& battlePlayer)
 {
     if (waveManager.Phase() != WavePhase::Battle)
-        return;
+        return 0;
     if (!wavePlayback.Active())
+<<<<<<< HEAD
         wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY(), build);
     wavePlayback.Update(seconds, battlePlayer, build);
+=======
+        wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY());
+    const int stopMs = wavePlayback.Complete() ? 0 : wavePlayback.Update(seconds, battlePlayer, build);
+    if (stopMs > 0) return stopMs;
+>>>>>>> develop
     if (build.BaseHP() == 0)
     {
+		battlePlayer.ClearLockOn();
         wavePlayback.Stop();
         waveManager.EndGame();
     }
     else if (wavePlayback.Complete())
     {
+		battlePlayer.ClearLockOn();
         wavePlayback.Stop();
         waveManager.FinishBattle();
     }
     build.SetPreparing(waveManager.Phase() == WavePhase::Preparation);
+    return 0;
 }
 
 void PlayerEditor::SyncPlacedWallsToGameMap() const
@@ -716,6 +731,7 @@ void PlayerEditor::Draw()
 	player.Draw();
 	if (!placementOnly && waveManager.Phase() == WavePhase::Battle)
 		wavePlayback.Draw(Map::currentLayer);
+	player.DrawLockOnIndicator();
 	DrawTurrets();
 	DrawPlacedWallHPBars();
 
@@ -1161,4 +1177,17 @@ void PlayerEditor::DrawEnemyDataEditor() const
     DrawBox(820, 610, 900, 638, row, TRUE); DrawBox(820, 610, 900, 638, accent, FALSE); DrawString(852, 616, "+", fg);
     DrawBox(930, 610, 1035, 638, row, TRUE); DrawBox(930, 610, 1035, 638, accent, FALSE); DrawString(958, 616, "\u4fdd\u5b58", fg);
     DrawFormatString(110, 650, enemyDataEditorMessage.empty() ? muted : accent, "%s", enemyDataEditorMessage.empty() ? "\u884c\u3092\u9078\u3093\u3067\u7de8\u96c6\u3002\u5909\u66f4\u5f8c\u306fF5\u3067CSV\u4fdd\u5b58" : enemyDataEditorMessage.c_str()); SetFontSize(20);
+}
+
+void PlayerEditor::UpdateBattleLockOn(Player& battlePlayer)
+{
+	if (waveManager.Phase() != WavePhase::Battle)
+		return;
+
+	if (!wavePlayback.Active())
+		wavePlayback.Start(
+			waveData, waveManager.Wave(), Map::currentLayer,
+			build.BaseX(), build.BaseY());
+
+	battlePlayer.UpdateLockOn(wavePlayback.GetEnemyManager());
 }

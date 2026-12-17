@@ -6,6 +6,9 @@
 
 char Input::now[256];
 char Input::prev[256];
+int Input::keyHoldFrame[256] = {};
+int Input::padHoldFrame[32] = {};
+int Input::stickHoldFrame[4] = {};
 
 int Input::padNow = 0;
 int Input::padPrev = 0;
@@ -34,14 +37,48 @@ void Input::Update() {
 	memcpy(prev, now, 256);
     GetHitKeyStateAll(now);
 
+    for (int i = 0; i < 256; i++) {
+        if (now[i]) {
+            keyHoldFrame[i]++;
+        }
+        else {
+            keyHoldFrame[i] = 0;
+        }
+    }
+
 	padPrev = padNow;
 	padNow = GetJoypadInputState(DX_INPUT_PAD1);
+
+    for (int i = 0; i < 32; i++) {
+        if (padNow & (1u << i)) {
+            padHoldFrame[i]++;
+        }
+        else {
+            padHoldFrame[i] = 0;
+        }
+    }
 
     prevLX = nowLX;
     prevLY = nowLY;
 
     nowLX = GetPadLX();
     nowLY = GetPadLY();
+
+    const bool stickPressed[4] = {
+    nowLY <= -0.5f, // 上
+    nowLY >= 0.5f, // 下
+    nowLX <= -0.5f, // 左
+    nowLX >= 0.5f  // 右
+    };
+
+    for (int i = 0; i < 4; i++) {
+        if (stickPressed[i]) {
+            stickHoldFrame[i]++;
+        }
+        else {
+            stickHoldFrame[i] = 0;
+        }
+    }
 
     mousePrev = mouseNow;
     mouseNow = GetMouseInput();
@@ -50,6 +87,33 @@ void Input::Update() {
     prevMouseY = mouseY;
     GetMousePoint(&mouseX, &mouseY);
 }
+
+bool Input::IsKeyRepeat(int key, int interval) {
+    if (key < 0 || key >= 256) {
+        return false;
+    }
+
+    if (interval <= 0 || !IsKeyPressed(key)) {
+        return false;
+    }
+
+    return (keyHoldFrame[key] - 1) % interval == 0;
+}
+
+bool Input::IsPadRepeat(int button, int interval) {
+    if (interval <= 0 || !IsPadPressed(button)) {
+        return false;
+    }
+
+    for (int i = 0; i < 32; i++) {
+        if (static_cast<unsigned int>(button) == (1u << i)) {
+            return (padHoldFrame[i] - 1) % interval == 0;
+        }
+    }
+
+    return false;
+}
+
 //アクションごとにキーを決定
 bool Input::IsActionTrigger(Action action) {
     switch (action) {
@@ -143,6 +207,29 @@ bool Input::IsActionPressed(Action action) {
 
     return false;
 }
+
+bool Input::IsActionRepeat(Action action, int interval) {
+    switch (action) {
+    case Action::Up:
+        return IsKeyRepeat(KEY_INPUT_UP, interval)
+            || IsPadRepeat(PAD_INPUT_UP, interval);
+
+    case Action::Down:
+        return IsKeyRepeat(KEY_INPUT_DOWN, interval)
+            || IsPadRepeat(PAD_INPUT_DOWN, interval);
+
+    case Action::Right:
+        return IsKeyRepeat(KEY_INPUT_RIGHT, interval)
+            || IsPadRepeat(PAD_INPUT_RIGHT, interval);
+
+    case Action::Left:
+        return IsKeyRepeat(KEY_INPUT_LEFT, interval)
+            || IsPadRepeat(PAD_INPUT_LEFT, interval);
+    }
+
+    return false;
+}
+
 //許可されてるキー
 bool Input::IsValidBindKey(int key) {
     return KeyToStringSafe(key) != "UNKNOWN";

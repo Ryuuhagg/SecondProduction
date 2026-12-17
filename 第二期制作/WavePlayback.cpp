@@ -20,11 +20,6 @@ float EnemyMovementRadius(float size)
 {
     return (std::min)(80.0f * size, BLOCK_SIZE * 0.45f);
 }
-
-float EnemyHurtboxRadius(float size)
-{
-    return 80.0f * (std::max)(0.0f, size) * 1.25f;
-}
 }
 
 void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, int goalZ, const Build& build)
@@ -149,7 +144,6 @@ void WavePlayback::SpawnDueEnemies()
 				                                  Map::CellToWorldCenter(queue.definition.z));
 				enemy.combat = enemyManager.SpawnMelee(spawnPosition, 0.0f, definition->hp, (std::max)(1, definition->damage));
 				enemy.combat->SetRadius(EnemyMovementRadius(definition->size));
-				enemy.combat->SetHurtboxRadius(EnemyHurtboxRadius(definition->size));
 				enemy.path = queue.path;
 				enemy.pathIndex = 0;
 				enemies.push_back(std::move(enemy));
@@ -164,30 +158,8 @@ void WavePlayback::SpawnDueEnemies()
 	}
 }
 
-void WavePlayback::ApplyPlayerAttack(const Player& player, Build& build)
+void WavePlayback::CollectPlayerDefeats(Build& build)
 {
-    if (!player.IsAlive() || !player.IsAttackTriggered())
-        return;
-    const AttackData* attack = nullptr;
-    switch (player.GetTriggeredAttackType())
-    {
-    case PlayerAttackType::Normal:
-        attack = &player.GetNormalAttackData();
-        break;
-    case PlayerAttackType::Skill1:
-        attack = &player.GetSkill1Data();
-        break;
-    case PlayerAttackType::Skill2:
-        attack = &player.GetSkill2Data();
-        break;
-    case PlayerAttackType::None:
-        return;
-    }
-    if (!attack || attack->power <= 0)
-        return;
-
-    // 通常の敵管理処理を使い、同じ対象判定とダメージ適用を行う。
-    enemyManager.AttackEnemies(*attack, player.GetLayer());
     for (auto& enemy : enemies)
     {
         if (!enemy.combat->IsActive() || enemy.combat->IsAlive())
@@ -357,38 +329,28 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
 }
 void WavePlayback::ApplyEnemyContact(float seconds, Player& player)
 {
-    const VECTOR playerPosition = player.GetPosition();
     for (auto& enemy : enemies)
     {
-        if (!enemy.combat->IsActive() || static_cast<int>(enemy.combat->GetPosition().y / BLOCK_SIZE) != player.GetLayer())
-            continue;
-        enemy.attackCooldown = (std::max)(0.0f, enemy.attackCooldown - seconds);
-        if (!player.IsAlive() || enemy.attackCooldown > 0.0f)
-            continue;
-        const VECTOR delta = VSub(enemy.combat->GetPosition(), playerPosition);
-        if (VSize(delta) <= 180.0f)
-        {
-            enemy.combat->SetTarget(&player);
-            enemy.combat->Attack();
-            enemy.combat->SetTarget(nullptr);
-            enemy.attackCooldown = 1.0f;
-        }
+        if (!enemy.combat->IsActive()) continue;
+        enemy.combat->UpdateAttack(player, seconds);
     }
 }
 
-void WavePlayback::Update(float seconds, Player& player, Build& build)
+int WavePlayback::Update(float seconds, Player& player, Build& build)
 {
 	if (!active || !std::isfinite(seconds))
-		return;
+		return 0;
 	seconds = (std::max)(0.0f, (std::min)(seconds, 0.1f));
 	bulletManager.Update(seconds);
 	elapsed += seconds;
 	SpawnDueEnemies();
-	ApplyPlayerAttack(player, build);
-	if (seconds <= 0.0f)
-		return;
+	const int stopMs = enemyManager.UpdatePlayerAttacks(player, seconds);
+	CollectPlayerDefeats(build);
+	if (stopMs > 0 || seconds <= 0.0f) return stopMs;
 	UpdateTurrets(seconds, build);
 	MoveEnemies(seconds, build);
+	ApplyEnemyContact(seconds, player);
+	return 0;
 }
 
 void WavePlayback::DrawEnemy(const RuntimeEnemy& enemy) const
@@ -404,9 +366,9 @@ void WavePlayback::DrawEnemy(const RuntimeEnemy& enemy) const
 	const auto oldScale = MV1GetScale(handle);
 	const auto oldDiffuse = MV1GetDifColorScale(handle);
 	const auto oldAmbient = MV1GetAmbColorScale(handle);
-	const COLOR_F tint = GetColorF(1, 1, 1, 1);
+	const COLOR_F tint = enemy.combat->AttackTint();
 	MV1SetPosition(handle, enemy.combat->GetPosition());
-	MV1SetRotationXYZ(handle, VGet(0, enemy.combat->GetFacingAngle() + DX_PI_F, 0));
+	MV1SetRotationXYZ(handle, enemy.combat->AttackRotation(enemy.combat->GetFacingAngle() + DX_PI_F));
 	MV1SetScale(handle, VScale(oldScale, enemy.definition.size));
 	MV1SetDifColorScale(handle, tint);
 	MV1SetAmbColorScale(handle, tint);
@@ -478,6 +440,8 @@ void WavePlayback::Draw(int visibleLayer) const
 		if (enemy.combat->IsActive() && static_cast<int>(enemy.combat->GetPosition().y / BLOCK_SIZE) == visibleLayer)
 			DrawEnemy(enemy);
 	bulletManager.Draw(visibleLayer);
+	enemyManager.DrawPlayerBullets(visibleLayer);
+	enemyManager.DrawAttackWarnings(visibleLayer);
 	SetLightEnable(lighting);
 	SetUseLighting(TRUE);
 }

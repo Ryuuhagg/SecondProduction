@@ -4,6 +4,9 @@ class Timer {
 	int startTime = 0;
 	int duration = 0;
 	bool running = false;
+	bool paused = false;
+	int pausedAt = 0;
+	int ElapsedMs() const;
 public:
 	// 引数のミリ秒分runningがtrueになる
 	void Start(int ms);
@@ -14,6 +17,8 @@ public:
 	// runningをfalseにする
 	void Stop();
 
+	void Pause();
+	void Resume();
 	float GetProgress() const;
 };
 
@@ -55,4 +60,5 @@ public:
 
 	// クールダウン時間変更
 	void SetInterval(int interval);
+	void Delay(int ms) { if (m_started) m_lastTime += ms; }
 };

@@ -22,11 +22,9 @@ void Bullet::Update(float seconds)
 	const VECTOR difference = VSub(targetPosition, position);
 	const float distance = VSize(difference);
 	const float step = speed * seconds;
-	if (distance <= step || distance <= 0.001f)
-	{
-		position = targetPosition;
+	const VECTOR previous = position;
+	const bool arrived = distance <= step || distance <= 0.001f;
+	position = arrived ? targetPosition : VAdd(position, VScale(difference, step / distance));
+	if (OnTravel(previous, position) || arrived)
 		active = false;
-		return;
-	}
-	position = VAdd(position, VScale(difference, step / distance));
 }

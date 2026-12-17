@@ -41,11 +41,21 @@ struct AttackData
     float knockback = 0.0f;
     int stunFrames = 0;
 
+    float hitTiming = 0.0f; // Fraction of the attack duration, from 0 to 1.
+
+    int hitStopMs = 0;
+    float blastRadius = 0.0f;
+
     bool Contains(VECTOR targetPos) const;
+    // XZ plane. Contact with the boundary counts as a hit.
+    bool IntersectsCircle(VECTOR center, float targetRadius) const;
 };
 
+void DrawDebugRing(VECTOR center, float radius, unsigned int color);
 void DrawAttackArea(const AttackData& attack);
 
+extern const AttackData MageNormalAttack;
+extern const AttackData MageBlastAttack;
 extern AttackData WarriorSwingAttackArea;
 extern AttackData WarriorSlamAttackArea;
 extern AttackData WarriorSpinAttackArea;

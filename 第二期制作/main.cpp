@@ -19,7 +19,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	SetDrawScreen(DX_SCREEN_BACK);
 	SceneManager manager;
 	Input input;
-	manager.ChangeScene(make_unique<Title>());
+	manager.ChangeScene<Title>();
 
 	manager.GetSoundManager().Load("bgm0", "Sound/BGM1.wav", SoundType::BGM);
 	manager.GetSoundManager().Load("bgm1", "Sound/maou_bgm_orchestra20.mp3", SoundType::BGM);

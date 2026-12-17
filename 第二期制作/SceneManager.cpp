@@ -28,7 +28,7 @@ void SceneManager::Update() {
 		}
 		return;
 	}
-	if (current) current->Update(*this);
+	if (current) current->Update();
 }
 
 void SceneManager::Draw() {

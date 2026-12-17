@@ -27,6 +27,9 @@ class Input {
 
 	static char now[256];
 	static char prev[256];
+	static int keyHoldFrame[256];
+	static int padHoldFrame[32];
+	static int stickHoldFrame[4];
 
 	static int padNow;
 	static int padPrev;
@@ -52,13 +55,21 @@ public:
 	static bool IsKeyPressed(int key) { return now[key]; }
 	//押した瞬間だけ発動
 	static bool IsKeyTrigger(int key) { return now[key] && !prev[key]; }
+	static bool IsKeyRepeat(int key, int interval = 6);
 	//押してる間発動
 	static bool IsPadPressed(int button){ return padNow & button; }
 	//押した瞬間だけ発動
 	static bool IsPadTrigger(int button){ return (padNow & button) && !(padPrev & button); }
+	static bool IsPadRepeat(int button, int interval = 6);
 	//アクションをPADとキーボードで共通させる
 	static bool IsActionTrigger(Action action);
 	static bool IsActionPressed(Action action);
+	static bool IsActionRepeat(Action action, int interval = 6);
+
+	static bool IsStickRepeatUp(int interval = 6);
+	static bool IsStickRepeatDown(int interval = 6);
+	static bool IsStickRepeatLeft(int interval = 6);
+	static bool IsStickRepeatRight(int interval = 6);
 
 	static bool IsValidBindKey(int key);
 	// 押している間

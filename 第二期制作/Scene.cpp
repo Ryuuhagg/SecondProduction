@@ -28,7 +28,11 @@
 #include<windows.h>
 using namespace std;
 
-std::unique_ptr<Scene> CreateWavePlayScene(const std::filesystem::path& dataRoot, std::string& error);
+std::unique_ptr<Scene> CreateWavePlayScene(
+	SceneManager& manager,
+	const std::filesystem::path& dataRoot,
+	std::string& error
+);
 Player p;
 Camera c(p);
 EnemyManager e;
@@ -188,7 +192,9 @@ static bool IsStartGoalConnected()
 	return !path.empty();
 }
 */
-Title::Title(){
+Title::Title(SceneManager& manager)
+	: Scene(manager)
+{
 	Init();
 }
 void Title::UISet() {
@@ -198,14 +204,16 @@ void Title::UISet() {
 
 	auto gameBtn = make_shared<Button>(Pos{ 1000, 400 }, 150, 50);
 	gameBtn->SetOnClick([this]() {
-		changeFlg = 1;
+		manager.GetSoundManager().Play("confirm");
+		manager.ChangeScene<Select, Fade>();
 		});
 
 	auto game_text = make_shared<Label>(Pos{ 1050, 420 }, 0, 0, "遊ぶ", BLACK);
 
 	auto optionBtn = make_shared<Button>(Pos{ 1000, 500 }, 150, 50);
 	optionBtn->SetOnClick([this]() {
-		changeFlg = 2;
+		manager.GetSoundManager().Play("confirm");
+		manager.ChangeScene<OptionMenu, Slide>();
 		});
 
 	auto option_text = make_shared<Label>(Pos{ 1050, 520 }, 0, 0, "設定", BLACK);
@@ -239,7 +247,6 @@ void Title::Init() {
 	img = LoadGraph(title_image.path);
 	SetMouseDispFlag(TRUE);
 
-	changeFlg = 0;
 	first = false;
 	
 	UISet();
@@ -261,7 +268,7 @@ static void MoveTitleMapSelection(int& selectedMapIndex, int direction)
 void Title::Draw() {
 	uiManager.Draw();
 }
-void Title::Update(SceneManager& manager) {
+void Title::Update() {
 	
 	if (!first) {
 		option.LoadOption(config);
@@ -294,26 +301,12 @@ void Title::Update(SceneManager& manager) {
 	//Padを振動させるやつ
 	//StartJoypadVibration(DX_INPUT_PAD1, 1000, 2000, -1);
 
-	switch (changeFlg) {
-	case 1:
-		manager.GetSoundManager().Play("confirm");
-		manager.ChangeScene(
-			make_unique<Select>(),
-			make_unique<Fade>()
-		);
-		break;
-	case 2:
-		manager.GetSoundManager().Play("confirm");
-		manager.ChangeScene(
-			make_unique<OptionMenu>(),
-			make_unique<Slide>()
-		);
-		break;
-	}
 	uiManager.Update();
 }
 
-Select::Select() {
+Select::Select(SceneManager& manager)
+	: Scene(manager)
+{
 	Init();
 }
 
@@ -368,6 +361,60 @@ void Select::LoadSelectedThumbnail()
 	thumbnail_img = LoadGraph(mapInfo.thumbnail);
 }
 
+void Select::OpenWaveScene()
+{
+	strcpy_s(gameCurrentMapName,
+		sizeof(gameCurrentMapName),
+		"arena");
+
+	LoadMapByName("arena");
+
+	std::string error;
+
+	auto waveScene = CreateWavePlayScene(
+		manager,
+		filesystem::path("data"),
+		error
+	);
+
+	if (!waveScene) {
+		MessageBoxA(
+			nullptr,
+			error.c_str(),
+			"Wave editor",
+			MB_OK | MB_ICONERROR
+		);
+		return;
+	}
+
+	manager.GetSoundManager().Play("confirm");
+
+	manager.ChangeScene(
+		std::move(waveScene),
+		make_unique<Slide>()
+	);
+}
+
+void Select::StartGame()
+{
+	strcpy_s(gameCurrentMapName,
+		sizeof(gameCurrentMapName),
+		"arena");
+
+	LoadMapByName("arena");
+
+	manager.GetSoundManager().Play("confirm");
+	manager.ChangeScene<Game, Fade>();
+}
+
+void Select::OpenEditor()
+{
+	ApplySelectedMap();
+
+	manager.GetSoundManager().Play("confirm");
+	manager.ChangeScene<Create, Slide>();
+}
+
 void Select::UISet()
 {
 	uiManager.SetScrollEnabled(false);
@@ -419,7 +466,7 @@ void Select::UISet()
 	);
 
 	createBtn->SetOnClick([this]() {
-		changeFlg = 4;
+		OpenWaveScene();
 		});
 
 	auto createText = make_shared<Label>(
@@ -436,7 +483,8 @@ void Select::UISet()
 	);
 
 	backBtn->SetOnClick([this]() {
-		changeFlg = 3;
+		manager.GetSoundManager().Play("cancel");
+		manager.ChangeScene<Title, Slide>();
 		});
 
 	auto backText = make_shared<Label>(
@@ -470,7 +518,6 @@ void Select::UISet()
 void Select::Init() {
 	SetMouseDispFlag(TRUE);
 
-	changeFlg = 0;
 	first = false;
 
 	titleMapFloorWarning = false;
@@ -673,7 +720,7 @@ void Select::Draw()
 	}
 }
 
-void Select::Update(SceneManager& manager) {
+void Select::Update() {
 	if (titleMapFloorWarning)
 	{
 		if (Input::IsKeyTrigger(KEY_INPUT_RETURN) ||
@@ -704,12 +751,10 @@ void Select::Update(SceneManager& manager) {
 		return;
 	}
 
-	// Phase screen can also be opened with F5 or a direct mouse click.
-	const int mouseX = Input::GetMouseX();
-	const int mouseY = Input::GetMouseY();
-	if (Input::IsKeyTrigger(KEY_INPUT_F5) ||
-	    (Input::IsMouseTrigger(MOUSE_INPUT_LEFT) && mouseX >= 560 && mouseX < 720 && mouseY >= 470 && mouseY < 525))
-		changeFlg = 4;
+	if (Input::IsKeyTrigger(KEY_INPUT_F5)) {
+		OpenWaveScene();
+		return;
+	}
 
 	if (!first)
 	{
@@ -720,82 +765,23 @@ void Select::Update(SceneManager& manager) {
 		first = true;
 	}
 
-	switch (changeFlg)
-	{
-		// 選択したマップで遊ぶ
-	case 1:
-		strcpy_s(gameCurrentMapName, sizeof(gameCurrentMapName), "arena");
-		LoadMapByName("arena");
-
-		/* Legacy START/GOAL validation kept commented out as requested.
-		if (!IsEditorMapStartGoalOnFloor())
-		{
-			titleMapFloorWarning = true;
-			changeFlg = 0;
-			break;
-		}
-		*/
-
-		manager.GetSoundManager().Play("confirm");
-
-		manager.ChangeScene(
-			make_unique<Game>(),
-			make_unique<Fade>()
-		);
-
-		return;
-
-		// 選択したマップを編集する
-	case 2:
-		ApplySelectedMap();
-		manager.GetSoundManager().Play("confirm");
-
-		manager.ChangeScene(
-			make_unique<Create>(),
-			make_unique<Slide>()
-		);
-
-		return;
-
-		// タイトルへ戻る
-	case 4:
-	{
-		// Phase uses its Wave arena map and Wave CSV set under ./data.
-		strcpy_s(gameCurrentMapName, sizeof(gameCurrentMapName), "arena");
-		LoadMapByName("arena");
-		std::string error;
-		auto waveScene = CreateWavePlayScene(std::filesystem::path("data"), error);
-		if (!waveScene)
-		{
-			MessageBoxA(nullptr, error.c_str(), "Wave editor", MB_OK | MB_ICONERROR);
-			changeFlg = 0;
-			break;
-		}
-		manager.GetSoundManager().Play("confirm");
-		manager.ChangeScene(std::move(waveScene), make_unique<Slide>());
-		return;
-	}
-
-	case 3:
-		manager.GetSoundManager().Play("cancel");
-
-		manager.ChangeScene(
-			make_unique<Title>(),
-			make_unique<Slide>()
-		);
-
-		return;
-	}
-
 	uiManager.Update();
 }
 
-Game::Game(GameLaunchMode launchMode) : launchMode(launchMode) {
+Game::Game(SceneManager& manager, GameLaunchMode launchMode)
+	: Scene(manager),
+	launchMode(launchMode)
+{
 	Init();
 }
 
-Game::Game(std::shared_ptr<WaveBattleCallbacks> callbacks)
-	: launchMode(GameLaunchMode::NormalPlay), waveBattle(std::move(callbacks)) {
+Game::Game(
+	SceneManager& manager,
+	std::shared_ptr<WaveBattleCallbacks> callbacks)
+	: Scene(manager),
+	launchMode(GameLaunchMode::NormalPlay),
+	waveBattle(std::move(callbacks))
+{
 	Init();
 }
 
@@ -854,10 +840,25 @@ void Game::Draw() {
 	DrawGameObjects();
 	if (waveBattle && waveBattle->drawObjects)
 		waveBattle->drawObjects();
+	else if (!waveBattle)
+		e.DrawAttackWarnings(p.GetLayer());
+	if (!waveBattle) e.DrawPlayerBullets(p.GetLayer());
+	if (showEnemyCollision) {
+		if (!waveBattle) e.DrawCollisionDebug(p.GetLayer());
+		else if (waveBattle->drawEnemyCollision) waveBattle->drawEnemyCollision();
+		p.DrawCollisionDebug();
+	}
+	p.DrawLockOnIndicator();
 	// 2026-06-12: ?G?{???G?e??EVENT?`?悩?番????`?????????B
 	//DrawGameEnemies();
 	DrawMiniMap(p.GetPosition());
 	DrawGameObjectHUD();
+	DrawString(20, 116, p.GetJob() == JobType::Mage ? "[F4] Mage" : "[F4] Warrior", WHITE, BLACK);
+	if (showEnemyCollision) {
+		DrawString(20, HEIGHT - 84, "[F3] Player hurtbox", GetColor(70, 255, 110), BLACK);
+		DrawString(20, HEIGHT - 62, "Enemy attack", GetColor(255, 55, 100), BLACK);
+		DrawString(20, HEIGHT - 40, "Enemy body / hurtbox", GetColor(255, 110, 60), BLACK);
+	}
 	DrawFormatString(20, 142, WHITE, "hp %d", p.GetHp());
 	if (waveBattle)
 	{
@@ -893,7 +894,8 @@ void Game::Draw() {
 	}
 }
 
-void Game::Update(SceneManager& manager) {
+void Game::Update() {
+	if (Input::IsKeyTrigger(KEY_INPUT_F3)) showEnemyCollision = !showEnemyCollision;
 	if (!first) {
 		manager.GetSoundManager().Play("bgm2");
 		first = true;
@@ -915,19 +917,29 @@ void Game::Update(SceneManager& manager) {
 		const int waveNow = GetNowCount();
 		const float waveDelta = (std::max)(0.0f, (std::min)(0.1f, (waveNow - wavePreviousFrame) / 1000.0f));
 		wavePreviousFrame = waveNow;
+		if (p.UpdateHitStop()) return;
 		SetMouseDispFlag(FALSE);
 		Input::UpdateMouseDeltaFromCenter();
 
 		if (waveBattle)
 		{
 			const bool wasAlive = p.IsAlive();
-			if (wasAlive) p.Update();
+			if (wasAlive && waveBattle->updateLockOn)
+				waveBattle->updateLockOn(p);
+
+			if (wasAlive)
+				p.Update();
 			else if (!waveGameOver && waveBattle->baseHP && waveBattle->baseHP() > 0)
 			{
 				waveRespawnTimer -= waveDelta;
 				if (waveRespawnTimer <= 0.0f && waveBattle->respawnPlayer) waveBattle->respawnPlayer(p);
 			}
-			if (waveBattle->update) waveBattle->update(waveDelta, p);
+			const int stopMs = waveBattle->update ? waveBattle->update(waveDelta, p) : 0;
+			if (stopMs > 0) {
+				p.StartHitStop(stopMs);
+				timer.Pause();
+				return;
+			}
 			if (wasAlive && !p.IsAlive()) waveRespawnTimer = 5.0f;
 			if (waveBattle->gameOver && waveBattle->gameOver()) waveGameOver = true;
 			if (waveGameOver)
@@ -941,13 +953,15 @@ void Game::Update(SceneManager& manager) {
 		}
 		else
 		{
+			p.UpdateLockOn(e);
 			p.Update();
-			if (p.IsAttackTriggered()) {
-				e.AttackEnemies(p.GetNormalAttackData());
-				e.AttackEnemies(p.GetSkill1Data());
-				e.AttackEnemies(p.GetSkill2Data());
+			const int stopMs = e.UpdatePlayerAttacks(p, waveDelta);
+			if (stopMs > 0) {
+				p.StartHitStop(stopMs);
+				timer.Pause();
+				return;
 			}
-			e.Update(p.GetPosition(), &p);
+			e.Update(p, waveDelta);
 		}
 		c.Update();
 		UpdateGameMap();
@@ -967,7 +981,11 @@ void Game::Update(SceneManager& manager) {
 		if (!waveBattle && !p.IsAlive())
 		{
 			timer.Pause();
-			manager.ChangeScene(make_unique<Result>(timer.Elapsed(), launchMode, GameResult::Lose), make_unique<Fade>());
+			manager.ChangeScene<Result, Fade>(
+				timer.Elapsed(),
+				launchMode,
+				GameResult::Lose
+			);
 			return;
 		}
 
@@ -976,11 +994,16 @@ void Game::Update(SceneManager& manager) {
 		if (!waveBattle && IsGoal())
 		{
 			timer.Pause();
-			manager.ChangeScene(make_unique<Result>(timer.Elapsed(), launchMode, GameResult::Win), make_unique<Goal>());
+			manager.ChangeScene<Result, Goal>(
+				timer.Elapsed(),
+				launchMode,
+				GameResult::Win
+			);
 			return;
 		}
 	}
 	else {
+		wavePreviousFrame = GetNowCount();
 		SetMouseDispFlag(TRUE);
 		uiManager.SetSoundManager(&manager.GetSoundManager());
 		timer.Pause();
@@ -999,10 +1022,7 @@ void Game::Update(SceneManager& manager) {
 
 			if (restart) {
 				manager.GetSoundManager().Play("confirm");
-				manager.ChangeScene(
-					make_unique<Game>(),
-					make_unique<Slide>()
-				);
+				manager.ChangeScene<Game, Slide>();
 				return;
 			}
 
@@ -1011,9 +1031,9 @@ void Game::Update(SceneManager& manager) {
 				if (waveBattle && waveBattle->returnToPreparation)
 					waveBattle->returnToPreparation(manager);
 				else if (launchMode == GameLaunchMode::EditorTestPlay)
-					manager.ChangeScene(make_unique<Create>(), make_unique<Slide>());
+					manager.ChangeScene<Create, Slide>();
 				else
-					manager.ChangeScene(make_unique<Title>(), make_unique<Slide>());
+					manager.ChangeScene<Title, Slide>();
 				return;
 			}
 
@@ -1121,7 +1141,16 @@ bool Game::IsGoal() {
 	return IsGoalWorldPosition(p.GetPosition().x, p.GetPosition().z) && IsGameObjectGoalUnlocked();
 }
 
-Result::Result(int time, GameLaunchMode launchMode, GameResult result) : clearTime(time), launchMode(launchMode), result(result) {
+Result::Result(
+	SceneManager& manager,
+	int time,
+	GameLaunchMode launchMode,
+	GameResult result)
+	: Scene(manager),
+	clearTime(time),
+	launchMode(launchMode),
+	result(result)
+{
 	Init();
 	SetMouseDispFlag(TRUE);
 }
@@ -1129,7 +1158,14 @@ Result::Result(int time, GameLaunchMode launchMode, GameResult result) : clearTi
 void Result::UISet() {
 	auto titleBtn = make_shared<Button>(Pos{ 400, 600 }, 150, 50);
 	titleBtn->SetOnClick([this]() {
-		changeflg = 1;
+		manager.GetSoundManager().Play("confirm");
+
+		if (launchMode == GameLaunchMode::EditorTestPlay) {
+			manager.ChangeScene<Create, Slide>();
+		}
+		else {
+			manager.ChangeScene<Title, Slide>();
+		}
 		});
 
 	const char* exitLabel = launchMode == GameLaunchMode::EditorTestPlay ? "編集に戻る" : "タイトルへ";
@@ -1137,7 +1173,8 @@ void Result::UISet() {
 
 	auto retryBtn = make_shared<Button>(Pos{ 700, 600 }, 150, 50);
 	retryBtn->SetOnClick([this]() {
-		changeflg = 2;
+		manager.GetSoundManager().Play("confirm");
+		manager.ChangeScene<Game, Slide>(launchMode);
 		});
 
 	auto retry_text = make_shared<Label>(Pos{ 750, 620 }, 0, 0, "リトライ", BLACK);
@@ -1168,8 +1205,6 @@ void Result::Init() {
 	elapsed = 0;
 	minutes = 0;
 
-	changeflg = 0;
-
 	goalScale = 0.0f;
 	goalScaleBack = false;
 
@@ -1195,7 +1230,7 @@ void Result::Draw() {
 	uiManager.Draw();
 }
 
-void Result::Update(SceneManager& manager) {
+void Result::Update() {
 	if (!first) {
 		manager.GetSoundManager().Play("bgm3");
 		first = true;
@@ -1210,25 +1245,6 @@ void Result::Update(SceneManager& manager) {
 		break;
 	case GameResult::Lose:
 
-		break;
-	}
-
-
-
-	switch (changeflg) {
-	case 1:
-		manager.GetSoundManager().Play("confirm");
-		if (launchMode == GameLaunchMode::EditorTestPlay)
-			manager.ChangeScene(make_unique<Create>(), make_unique<Slide>());
-		else
-			manager.ChangeScene(make_unique<Title>(), make_unique<Slide>());
-		break;
-	case 2:
-		manager.GetSoundManager().Play("confirm");
-		manager.ChangeScene(
-			make_unique<Game>(launchMode),
-			make_unique<Slide>()
-		);
 		break;
 	}
 }
@@ -1274,7 +1290,9 @@ void Result::CountUp() {
 
 
 
-Create::Create() {
+Create::Create(SceneManager& manager)
+	: Scene(manager)
+{
 	Init();
 }
 
@@ -1315,7 +1333,7 @@ void Create::Init() {
 	goTitle = false;
 }
 
-void Create::Update(SceneManager& manager) {
+void Create::Update() {
 	if (!first) {
 		manager.GetSoundManager().Play("bgm9");
 		first = true;
@@ -1335,7 +1353,7 @@ void Create::Update(SceneManager& manager) {
 		if (Input::IsKeyTrigger(KEY_INPUT_Y)) {
 			ClearEditorMapDirty();
 			confirmSaveOnTitle = false;
-			manager.ChangeScene(make_unique<Select>(), make_unique<Slide>());
+			manager.ChangeScene<Select, Slide>();
 			return;
 		}
 		if (Input::IsKeyTrigger(KEY_INPUT_N) || Input::IsKeyTrigger(KEY_INPUT_C) || Input::IsKeyTrigger(KEY_INPUT_F9)) {
@@ -1361,7 +1379,7 @@ void Create::Update(SceneManager& manager) {
 			goTitle = false;
 			return;
 		}
-		manager.ChangeScene(make_unique<Select>(), make_unique<Slide>());
+		manager.ChangeScene<Select, Slide>();
 		return;
 	}
 	if (playCurrentMap) {
@@ -1383,7 +1401,7 @@ void Create::Update(SceneManager& manager) {
 		if (gameCurrentMapName[0] == '\0') {
 			gameCurrentMapIndex = currentMapIndex;
 		}
-		manager.ChangeScene(make_unique<Game>(GameLaunchMode::EditorTestPlay), make_unique<Slide>());
+		manager.ChangeScene<Game, Slide>(GameLaunchMode::EditorTestPlay);
 		return;
 	}
 
@@ -1414,7 +1432,9 @@ void Create::Draw() {
 	}
 }
 
-OptionMenu::OptionMenu() {
+OptionMenu::OptionMenu(SceneManager& manager)
+	: Scene(manager)
+{
 	Init();
 }
 
@@ -1428,7 +1448,7 @@ void OptionMenu::Init() {
 	SetMouseDispFlag(TRUE);
 }
 
-void OptionMenu::Update(SceneManager& manager) {
+void OptionMenu::Update() {
 	if (!first) {
 		manager.GetSoundManager().Play("bgm6");
 		first = true;
@@ -1438,10 +1458,7 @@ void OptionMenu::Update(SceneManager& manager) {
 	optionUI.Update();
 
 	if (optionUI.IsBackRequested()) {
-		manager.ChangeScene(
-			make_unique<Title>(),
-			make_unique<Slide>()
-		);
+		manager.ChangeScene<Title, Slide>();
 	}
 }
 

@@ -8,12 +8,16 @@
 class PlayScene : public Scene
 {
 public:
-    PlayScene() = default;
-    explicit PlayScene(std::shared_ptr<PlayerEditor> resumedEditor);
+    explicit PlayScene(SceneManager& manager);
+
+    PlayScene(
+        SceneManager& manager,
+        std::shared_ptr<PlayerEditor> resumedEditor
+    );
     bool Initialize(const std::filesystem::path& dataRoot, std::string& error);
     void Init() override;
     void UISet() override;
-    void Update(SceneManager& manager) override;
+    void Update() override;
     void Draw() override;
     bool CaptureSmokeTest(const std::string& path);
 private:

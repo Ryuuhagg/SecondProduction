@@ -4,6 +4,8 @@
 #include"Timer.h"
 #include"AttackData.h"
 #include <algorithm>
+class Player;
+
 enum class EnemyState {
 	Move,	// 移動
     Attack, // 攻撃
@@ -16,11 +18,13 @@ protected:
 	//ステータス
 	int m_attack = 0;
 
-    Damageable* m_target = nullptr;
-    Cooldown m_coolDown;
+    static constexpr float attackRadius = 120.0f;
+    static constexpr float windupSeconds = 0.55f;
+    static constexpr float cooldownSeconds = 0.45f;
+    float m_windupRemaining = 0.0f;
+    float m_cooldownRemaining = 0.0f;
 
     float m_radius;
-    float m_hurtboxRadius;
     float m_moveStopDistance = 80.0f;
     int m_stanFlame = 0;
     float m_knockback = 0;
@@ -42,22 +46,28 @@ public:
     void Update() override;
     void Draw() override;
 
+    void DrawCollisionDebug() const;
     void ApplyHit(const AttackData& data);
     bool IsHitBy(const AttackData& data) const;
 
     virtual void Move() = 0;
-    virtual void Attack() = 0;
+    void UpdateAttack(Player& player, float seconds);
+    bool IsWindingUp() const { return m_windupRemaining > 0.0f; }
+    float WindupProgress() const {
+        return IsWindingUp() ? 1.0f - m_windupRemaining / windupSeconds : 0.0f;
+    }
+    VECTOR AttackRotation(float yaw) const;
+    COLOR_F AttackTint() const;
+    void DrawAttackWarning() const;
 
     void SetTargetPosition(VECTOR targetPos);
 
-    void SetTarget(Damageable *target);
     void SetAttackPower(int power) { m_attack = (std::max)(0, power); }
 
     VECTOR GetPosition() const { return pos; }
     float GetFacingAngle() const { return m_facingAngle; }
     float GetRadius() const { return m_radius; }
     void SetRadius(float radius) { m_radius = radius; }
-    void SetHurtboxRadius(float radius) { m_hurtboxRadius = (std::max)(0.0f, radius); }
     bool IsActive() const { return m_isActive; }
     void Deactivate() { m_isActive = false; }
     void SetMoveSpeed(float speed) { m_speed = speed; }
@@ -76,5 +86,4 @@ public:
     void Init(VECTOR staerPos) override;
 
     void Move() override;
-    void Attack() override;
 };

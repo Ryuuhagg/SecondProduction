@@ -13,6 +13,7 @@ bool HasWallEdge(int y, int z, int x, int edge);
 bool CanMoveCellToCell(int y, int fromX, int fromZ, int toX, int toZ);
 bool CanMoveWorldPosition(float worldX, float worldZ, float radius);
 bool CanMoveWorldPosition(float worldX, float worldZ, float radius, float currentY);
+bool ProjectileBlocked(VECTOR point, float radius, int layer);
 bool CanCameraMoveWorldPosition(float worldX, float worldZ, float radius, float currentY);
 bool IsGoalWorldPosition(float worldX, float worldZ);
 VECTOR ResolvePlayerMapCollisionForPlayer(VECTOR currentPos, VECTOR nextPos, float radius, float jumpY, int currentLayer);

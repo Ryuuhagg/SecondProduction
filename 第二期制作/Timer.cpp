@@ -4,6 +4,7 @@ void Timer::Start(int ms)
 {
     startTime = GetNowCount();
     duration = ms;
+    paused = false;
     running = true;
 }
 
@@ -11,7 +12,7 @@ bool Timer::IsFinished() const
 {
     if (!running) return false;
 
-    return GetNowCount() - startTime >= duration;
+    return ElapsedMs() >= duration;
 }
 
 bool Timer::IsRunning() const
@@ -21,7 +22,27 @@ bool Timer::IsRunning() const
 
 void Timer::Stop()
 {
+    paused = false;
     running = false;
+}
+
+int Timer::ElapsedMs() const
+{
+    return (paused ? pausedAt : GetNowCount()) - startTime;
+}
+
+void Timer::Pause()
+{
+    if (!running || paused) return;
+    pausedAt = GetNowCount();
+    paused = true;
+}
+
+void Timer::Resume()
+{
+    if (!paused) return;
+    startTime += GetNowCount() - pausedAt;
+    paused = false;
 }
 
 float Timer::GetProgress() const
@@ -29,7 +50,7 @@ float Timer::GetProgress() const
     if (!running || duration <= 0)
         return 0.0f;
 
-    float progress = static_cast<float>(GetNowCount() - startTime) / static_cast<float>(duration);
+    float progress = static_cast<float>(ElapsedMs()) / static_cast<float>(duration);
 
     if (progress > 1.0f)
         progress = 1.0f;

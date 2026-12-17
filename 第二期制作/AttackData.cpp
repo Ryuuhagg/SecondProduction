@@ -1,43 +1,79 @@
 #include"AttackData.h"
 #include<cmath>
 #include"Constant.h"
-bool AttackData::Contains(VECTOR targetPos) const {
-    VECTOR toTarget = VSub(targetPos, position);
-    toTarget.y = 0.0f;
+#include <algorithm>
 
-    float distance = VSize(toTarget);
-    // ëäéËÇÃà íuÇ™îÕàÕäOÇæÇ¡ÇΩÇÁfalseÇï‘Ç∑
-    if (shape != AttackShape::RectAngle &&
-        distance > range)
-        return false;
-    // positionÇíÜêSÇ…â~å`ÇÃçUåÇ
+bool AttackData::Contains(VECTOR targetPos) const
+{
+    return IntersectsCircle(targetPos, 0.0f);
+}
+
+bool AttackData::IntersectsCircle(VECTOR center, float targetRadius) const
+{
+    if (targetRadius < 0 || range < 0) return false;
+    const float x = center.x - position.x;
+    const float z = center.z - position.z;
+    const float distanceSq = x * x + z * z;
+    const float reach = range + targetRadius;
     if (shape == AttackShape::Circle)
-        return true;
-    if (shape == AttackShape::Cone) {
-        // ìGÇÃãóó£Ç™çUåÇà íuÇ∆äÆëSÇ…ìØÇ∂ÇæÇ¡ÇΩÇ∆Ç´óp
-        if (distance <= 0.001f)
-            return true;
-        // ìGÇ‹Ç≈ÇÃãóó£Çê≥ãKâª
-        VECTOR enemyDir = VNorm(toTarget);
-        // ê≥ñ Ç™1îwñ Ç™-1
-        float dot = VDot(forward, enemyDir);
-        // êÓå`ÇÃäpìxîÕàÕì‡Ç»ÇÁìñÇΩÇÈ
-        if (dot >= dotThreshold) {
-            return true;
-        }
-    }
+        return distanceSq <= reach * reach;
+
+    // Mirror both sides into the same attack-local half plane.
+    const float length = std::sqrt(forward.x * forward.x + forward.z * forward.z);
+    if (length == 0.0f) return false;
+    const float along = (x * forward.x + z * forward.z) / length;
+    const float side = std::abs(x * forward.z - z * forward.x) / length;
+    float nearestAlong, nearestSide;
+
     if (shape == AttackShape::RectAngle) {
-        float forwardDistance =
-            toTarget.x * forward.x + toTarget.z * forward.z;
-
-        float sideDistance =
-            toTarget.x * forward.z - toTarget.z * forward.x;
-
-        return forwardDistance >= 0.0f &&
-            forwardDistance <= range &&
-            fabsf(sideDistance) <= radius;
+        if (radius < 0) return false;
+        nearestAlong = std::clamp(along, 0.0f, range);
+        nearestSide = (std::min)(side, radius);
     }
-    return false;
+    else if (shape == AttackShape::Cone) {
+        if (distanceSq > reach * reach) return false;
+        const float cosine = std::clamp(dotThreshold, -1.0f, 1.0f);
+        // Inside the angular span, only the outer arc limits reach.
+        if (along >= cosine * std::sqrt(distanceSq)) return true;
+
+        // Outside the span, the closest point lies on the nearer radial edge.
+        // Clamping includes the origin and the endpoint of the arc.
+        const float sine = std::sqrt(1.0f - cosine * cosine);
+        const float t = std::clamp(along * cosine + side * sine, 0.0f, range);
+        nearestAlong = t * cosine;
+        nearestSide = t * sine;
+    }
+    else {
+        return false;
+    }
+
+    const float dx = along - nearestAlong;
+    const float dz = side - nearestSide;
+    return dx * dx + dz * dz <= targetRadius * targetRadius;
+}
+
+namespace {
+bool VisibleDepth(VECTOR screen)
+{
+    return screen.z >= 0.0f && screen.z <= 1.0f;
+}
+
+}
+
+// Project the outlines over the model without changing the depth buffer.
+void DrawDebugRing(VECTOR center, float radius, unsigned int color)
+{
+    constexpr int segments = 48;
+    VECTOR prev = ConvWorldPosToScreenPos(VAdd(center, VGet(radius, 0, 0)));
+    for (int i = 1; i <= segments; ++i) {
+        const float angle = 2.0f * DX_PI_F * i / segments;
+        const VECTOR next = ConvWorldPosToScreenPos(VAdd(center,
+            VGet(radius * cosf(angle), 0, radius * sinf(angle))));
+        if (VisibleDepth(prev) && VisibleDepth(next))
+            DrawLine(static_cast<int>(prev.x), static_cast<int>(prev.y),
+                     static_cast<int>(next.x), static_cast<int>(next.y), color, 2);
+        prev = next;
+    }
 }
 
 void DrawAttackArea(const AttackData& attack)
@@ -147,6 +183,32 @@ void DrawAttackArea(const AttackData& attack)
 
 #pragma region AttackData
 
+const AttackData MageNormalAttack = [] {
+    AttackData attack;
+    attack.shape = AttackShape::Circle;
+    attack.moveType = AttackMoveType::Straight;
+    attack.animationType = AttackAnimationType::Cast;
+    attack.range = 900.0f;       // Travel distance
+    attack.radius = 20.0f;       // Projectile radius
+    attack.moveSpeed = 1200.0f;  // World units per second
+    attack.power = 5;
+    attack.coolDown = 450;
+    attack.hitTiming = 0.40f;
+    attack.knockback = 3.0f;
+    return attack;
+}();
+
+const AttackData MageBlastAttack = [] {
+    AttackData attack = MageNormalAttack;
+    attack.radius = 28.0f;
+    attack.blastRadius = 180.0f;
+    attack.power = 15;
+    attack.coolDown = 1500;
+    attack.moveSpeed = 1000.0f;
+    attack.knockback = 5.0f;
+    return attack;
+}();
+
 AttackData WarriorSwingAttackArea = [] {
     AttackData attack;
     attack.shape = AttackShape::Cone;
@@ -157,6 +219,8 @@ AttackData WarriorSwingAttackArea = [] {
     attack.coolDown = 300;
     attack.animationType = AttackAnimationType::Swing;
     attack.knockback = 5.0f;
+    attack.hitTiming = 0.30f;
+    attack.hitStopMs = 40;
     return attack;
     }();
 
@@ -170,6 +234,8 @@ AttackData WarriorSlamAttackArea = [] {
     attack.radius = 30.0f;
     attack.stunFrames = 1000;
     attack.knockback = 5.0f;
+    attack.hitTiming = 0.60f;
+    attack.hitStopMs = 80;
     return attack;
     }();
 
@@ -182,6 +248,8 @@ AttackData WarriorSpinAttackArea = [] {
     attack.coolDown = 3000;
     attack.animationType = AttackAnimationType::Spin;
     attack.knockback = 15.0f;
+    attack.hitTiming = 0.25f;
+    attack.hitStopMs = 50;
     return attack;
     }();
 
