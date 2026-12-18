@@ -8,6 +8,11 @@
 extern int GameWallMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 extern int GameWallRotA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 extern int GameWallColorMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxOffsetXMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxOffsetZMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxSizeXMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxSizeZMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 
 
 // 必要なCSVとモデルを読み、固定マップに購入で上書きしてはいけない位置を登録する。
@@ -515,14 +520,9 @@ int PlayerEditor::UpdateBattle(float seconds, Player& battlePlayer)
     if (waveManager.Phase() != WavePhase::Battle)
         return 0;
     if (!wavePlayback.Active())
-<<<<<<< HEAD
         wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY(), build);
-    wavePlayback.Update(seconds, battlePlayer, build);
-=======
-        wavePlayback.Start(waveData, waveManager.Wave(), Map::currentLayer, build.BaseX(), build.BaseY());
     const int stopMs = wavePlayback.Complete() ? 0 : wavePlayback.Update(seconds, battlePlayer, build);
     if (stopMs > 0) return stopMs;
->>>>>>> develop
     if (build.BaseHP() == 0)
     {
 		battlePlayer.ClearLockOn();
@@ -539,18 +539,28 @@ int PlayerEditor::UpdateBattle(float seconds, Player& battlePlayer)
     return 0;
 }
 
-void PlayerEditor::SyncPlacedWallsToGameMap() const
+void PlayerEditor::SyncPlacedObjectsToGameMap() const
 {
 	const int layer = Map::currentLayer;
 	for (const auto& object : build.Objects())
 	{
 		const auto* definition = build.FindDefinition(object.definitionId);
-		if (!definition || definition->kind != PlaceableKind::Wall ||
-		    !Map::IsMapPosValid(layer, object.y, object.x))
+		if (!definition || !Map::IsMapPosValid(layer, object.y, object.x))
 			continue;
-		GameWallMapA[layer][object.y][object.x] = definition->modelId;
-		GameWallRotA[layer][object.y][object.x] = object.rotation;
-		GameWallColorMapA[layer][object.y][object.x] = Map::WallColorMapA[layer][object.y][object.x];
+		if (definition->kind == PlaceableKind::Wall)
+		{
+			GameWallMapA[layer][object.y][object.x] = definition->modelId;
+			GameWallRotA[layer][object.y][object.x] = object.rotation;
+			GameWallColorMapA[layer][object.y][object.x] = Map::WallColorMapA[layer][object.y][object.x];
+		}
+		else
+		{
+			GameCollisionMap[layer][object.y][object.x] = 1;
+			GameCollisionBoxOffsetXMap[layer][object.y][object.x] = 0;
+			GameCollisionBoxOffsetZMap[layer][object.y][object.x] = 0;
+			GameCollisionBoxSizeXMap[layer][object.y][object.x] = 240;
+			GameCollisionBoxSizeZMap[layer][object.y][object.x] = 240;
+		}
 	}
 }
 
@@ -558,7 +568,7 @@ void PlayerEditor::DrawBattleObjects() const
 {
     wavePlayback.Draw(Map::currentLayer);
     DrawTurrets();
-    DrawPlacedWallHPBars();
+    DrawPlacedObjectHPBars();
 }
 
 void PlayerEditor::DrawOverlay() const
@@ -637,13 +647,13 @@ void PlayerEditor::DrawOverlay() const
 }
 
 // 購入済みのタレットと、選択中の仮置きタレットを描く。設置可能かどうかはBuildに問い合わせる。
-void PlayerEditor::DrawPlacedWallHPBars() const
+void PlayerEditor::DrawPlacedObjectHPBars() const
 {
 	const VECTOR cameraPosition = GetCameraPosition();
 	for (const auto& object : build.Objects())
 	{
 		const auto* definition = build.FindDefinition(object.definitionId);
-		if (!definition || definition->kind != PlaceableKind::Wall || definition->hp <= 0 || object.hp >= definition->hp)
+		if (!definition || definition->hp <= 0 || object.hp >= definition->hp)
 			continue;
 		const VECTOR wallPosition = VGet(Map::CellToWorldCenter(object.x), Map::currentLayer * BLOCK_SIZE,
 		                                 Map::CellToWorldCenter(object.y));
@@ -666,7 +676,8 @@ void PlayerEditor::DrawPlacedWallHPBars() const
 		const float width = 150.0f;
 		const float height = 16.0f;
 		const float ratio = (std::max)(0.0f, (std::min)(1.0f, static_cast<float>(object.hp) / definition->hp));
-		const VECTOR center = VAdd(wallPosition, VGet(0.0f, BLOCK_SIZE * 0.82f, 0.0f));
+		const float barOffset = definition->kind == PlaceableKind::Wall ? BLOCK_SIZE * 0.82f : BLOCK_SIZE * 0.5f;
+		const VECTOR center = VAdd(wallPosition, VGet(0.0f, barOffset, 0.0f));
 		const VECTOR left = VSub(center, VScale(right, width * 0.5f));
 		const VECTOR fullRight = VAdd(center, VScale(right, width * 0.5f));
 		const auto drawQuad = [&](VECTOR edgeLeft, VECTOR edgeRight, unsigned int color, float depth)
@@ -733,7 +744,7 @@ void PlayerEditor::Draw()
 		wavePlayback.Draw(Map::currentLayer);
 	player.DrawLockOnIndicator();
 	DrawTurrets();
-	DrawPlacedWallHPBars();
+	DrawPlacedObjectHPBars();
 
 	// 素材読込のShift-JISからUI用UTF-8へ戻してから、日本語のHUDを描く。
 	SetUseCharCodeFormat(DX_CHARCODEFORMAT_SHIFTJIS);
@@ -998,8 +1009,8 @@ void PlayerEditor::UpdateEnemyDataEditor()
         int maxWave = 1;
         for (const auto& phase : waveData.phases) maxWave = (std::max)(maxWave, phase.wave);
         for (const auto& spawn : waveData.spawns) maxWave = (std::max)(maxWave, spawn.wave);
-        if (mx >= 900 && mx < 945) { enemySpawnWaveFilter = (std::max)(1, enemySpawnWaveFilter - 1); enemyDataRow = 0; }
-        if (mx >= 1090 && mx < 1135) { enemySpawnWaveFilter = (std::min)(maxWave, enemySpawnWaveFilter + 1); enemyDataRow = 0; }
+        if (mx >= 920 && mx < 965) { enemySpawnWaveFilter = (std::max)(1, enemySpawnWaveFilter - 1); enemyDataRow = 0; }
+        if (mx >= 1040 && mx < 1085) { enemySpawnWaveFilter = (std::min)(maxWave, enemySpawnWaveFilter + 1); enemyDataRow = 0; }
     }
 
     std::vector<int> spawnRows;
@@ -1103,14 +1114,15 @@ void PlayerEditor::UpdateEnemyDataEditor()
 void PlayerEditor::DrawEnemyDataEditor() const
 {
     const int bg = GetColor(18, 24, 32), row = GetColor(35, 45, 57), sel = GetColor(74, 91, 111), accent = GetColor(255, 216, 92), fg = GetColor(238, 242, 246), muted = GetColor(165, 176, 190);
-    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 235); DrawBox(80, 42, 1200, 678, bg, TRUE); SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0); DrawBox(80, 42, 1200, 678, accent, FALSE);
+    SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255); DrawBox(80, 42, 1200, 678, bg, TRUE); SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0); DrawBox(80, 42, 1200, 678, accent, FALSE);
     SetFontSize(24); DrawFormatString(110, 62, accent, "\u958b\u767a\u7528CSV\u7de8\u96c6  |  %s", enemyDataTable == 0 ? "\u6575\u7a2e\u985e" : enemyDataTable == 1 ? "\u30a6\u30a7\u30fc\u30d6" : "\u6575\u914d\u7f6e");
     if (enemyDataTable == 2)
     {
-        DrawString(805, 68, "\u8868\u793a\u30a6\u30a7\u30fc\u30d6", muted);
-        DrawBox(900, 60, 945, 94, row, TRUE); DrawBox(900, 60, 945, 94, accent, FALSE); DrawString(916, 66, "-", fg);
-        DrawFormatString(960, 67, accent, "%d", enemySpawnWaveFilter);
-        DrawBox(1090, 60, 1135, 94, row, TRUE); DrawBox(1090, 60, 1135, 94, accent, FALSE); DrawString(1106, 66, "+", fg);
+        SetFontSize(18);
+        DrawString(780, 68, "\u8868\u793a\u30a6\u30a7\u30fc\u30d6", muted);
+        DrawBox(920, 60, 965, 94, row, TRUE); DrawBox(920, 60, 965, 94, accent, FALSE); DrawString(936, 66, "-", fg);
+        DrawFormatString(980, 67, accent, "%d", enemySpawnWaveFilter);
+        DrawBox(1040, 60, 1085, 94, row, TRUE); DrawBox(1040, 60, 1085, 94, accent, FALSE); DrawString(1056, 66, "+", fg);
     }
     SetFontSize(16); DrawString(110, 104, "\u884c\u30fb\u9805\u76ee\u3092\u30af\u30ea\u30c3\u30af  |  Tab: \u8868\u3092\u5207\u66ff  |  J/K\u30fb\u00b1: \u5024\u3092\u5909\u66f4", muted);
     DrawString(110, 128, "N: \u8ffd\u52a0  Delete: \u524a\u9664  Enter: \u540d\u524d\u7de8\u96c6  F5: CSV\u4fdd\u5b58  Esc: \u9589\u3058\u308b", muted);
@@ -1187,7 +1199,7 @@ void PlayerEditor::UpdateBattleLockOn(Player& battlePlayer)
 	if (!wavePlayback.Active())
 		wavePlayback.Start(
 			waveData, waveManager.Wave(), Map::currentLayer,
-			build.BaseX(), build.BaseY());
+			build.BaseX(), build.BaseY(), build);
 
 	battlePlayer.UpdateLockOn(wavePlayback.GetEnemyManager());
 }

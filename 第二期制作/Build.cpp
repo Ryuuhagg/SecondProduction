@@ -184,6 +184,30 @@ bool Build::HasWallAt(int x, int y) const
 	});
 }
 
+bool Build::HasObjectAt(int x, int y) const
+{
+	return std::any_of(placedObjects.begin(), placedObjects.end(), [&](const PlacedObject& object)
+	{
+		return object.x == x && object.y == y;
+	});
+}
+
+bool Build::DamageObjectAt(int x, int y, int damage)
+{
+	if (damage <= 0)
+		return false;
+	auto object = std::find_if(placedObjects.begin(), placedObjects.end(), [&](const PlacedObject& placed)
+	{
+		return placed.x == x && placed.y == y;
+	});
+	if (object == placedObjects.end())
+		return false;
+	object->hp = (std::max)(0, object->hp - damage);
+	if (object->hp == 0)
+		placedObjects.erase(object);
+	return true;
+}
+
 bool Build::DamageWallAt(int x, int y, int damage)
 {
 	if (damage <= 0)

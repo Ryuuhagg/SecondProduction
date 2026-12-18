@@ -52,6 +52,7 @@ public:
 
     virtual void Move() = 0;
     void UpdateAttack(Player& player, float seconds);
+    void TriggerAttackAnimation() { m_attackAnimationRemaining = attackAnimationFrames; }
     bool IsWindingUp() const { return m_windupRemaining > 0.0f; }
     float WindupProgress() const {
         return IsWindingUp() ? 1.0f - m_windupRemaining / windupSeconds : 0.0f;

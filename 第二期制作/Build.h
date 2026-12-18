@@ -124,6 +124,8 @@ public:
 	}
 	bool Blocked(int x, int y) const;
 	bool HasWallAt(int x, int y) const;
+	bool HasObjectAt(int x, int y) const;
+	bool DamageObjectAt(int x, int y, int damage);
 	bool DamageWallAt(int x, int y, int damage);
 
 private:

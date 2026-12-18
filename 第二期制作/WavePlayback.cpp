@@ -6,12 +6,18 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <limits>
 #include <queue>
 #include <utility>
 
 extern int GameWallMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 extern int GameWallRotA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 extern int GameWallColorMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxOffsetXMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxOffsetZMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxSizeXMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
+extern int GameCollisionBoxSizeZMap[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 
 namespace
 {
@@ -37,7 +43,7 @@ void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, i
 			continue;
 		const auto* definition = data.FindEnemy(spawn.enemyId);
 		const float radius = definition ? EnemyMovementRadius(definition->size) : 80.0f;
-		queues.push_back({spawn, spawn.count, 0.0f, FindPath(spawn.x, spawn.z, spawn.layer, radius, build)});
+		queues.push_back({spawn, spawn.count, 0.0f, FindPath(spawn.x, spawn.z, spawn.layer, radius, baseX, baseZ, build)});
 		totalCount += spawn.count;
 		pendingCount += spawn.count;
 	}
@@ -65,26 +71,26 @@ void WavePlayback::Stop()
     active = false;
 }
 
-std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, int layer, float radius, const Build& build) const
+std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, int layer, float radius, int goalX, int goalZ, const Build& build) const
 {
     std::vector<std::pair<int, int>> path;
-    if (!Map::IsMapPosValid(layer, startZ, startX) || !Map::IsMapPosValid(layer, baseZ, baseX))
+    if (!Map::IsMapPosValid(layer, startZ, startX) || !Map::IsMapPosValid(layer, goalZ, goalX))
         return path;
     const auto canOccupy = [&](int x, int z)
     {
         if (!Map::IsMapPosValid(layer, z, x) || Map::FloorMap[layer][z][x] < 0)
             return false;
         // Player-placed walls stay in the route so enemies can reach and destroy them.
-        if (build.HasWallAt(x, z))
+        if (build.HasObjectAt(x, z))
             return true;
         if (Map::CanStand(Map::CellToWorldCenter(x), Map::CellToWorldCenter(z), radius, layer))
             return true;
         // ゴールが拠点イベントのマスなら通行を許可する。ただし、固体障害物がある場合は許可しない。
-        return x == baseX && z == baseZ && Map::WallMapA[layer][z][x] < 0 && Map::WallMapB[layer][z][x] < 0 &&
+        return x == goalX && z == goalZ && Map::WallMapA[layer][z][x] < 0 && Map::WallMapB[layer][z][x] < 0 &&
                Map::CornerMap[layer][z][x] < 0 && Map::DecoMap[layer][z][x] < 0 && Map::CollisionMap[layer][z][x] < 0 &&
                Map::CollisionEdgeMap[layer][z][x] <= 0;
     };
-    if (!canOccupy(startX, startZ) || !canOccupy(baseX, baseZ))
+    if (!canOccupy(startX, startZ) || !canOccupy(goalX, goalZ))
         return path;
 
     constexpr int cellCount = BLOCK_NUM_X * BLOCK_NUM_Z;
@@ -92,7 +98,7 @@ std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, 
     previous.fill(-1);
     std::queue<int> open;
     const auto encode = [](int x, int z) { return z * BLOCK_NUM_X + x; };
-    const int start = encode(startX, startZ), goal = encode(baseX, baseZ);
+    const int start = encode(startX, startZ), goal = encode(goalX, goalZ);
     previous[start] = start;
     open.push(start);
     const int dx[4] = {1, -1, 0, 0};
@@ -236,66 +242,147 @@ void WavePlayback::UpdateTurrets(float seconds, Build& build)
 
 void WavePlayback::MoveEnemies(float seconds, Build& build)
 {
-    // Enemies break player-placed walls on their route, then continue along the same path.
     for (auto& enemy : enemies)
     {
-        if (!enemy.combat->IsActive() || enemy.path.empty())
+        if (!enemy.combat->IsActive())
             continue;
-        enemy.wallAttackCooldown = (std::max)(0.0f, enemy.wallAttackCooldown - seconds);
-        const size_t targetIndex = (std::min)(enemy.pathIndex + 1, enemy.path.size() - 1);
-        const auto& targetCell = enemy.path[targetIndex];
-        if (build.HasWallAt(targetCell.first, targetCell.second) && enemy.wallAttackCooldown <= 0.0f)
+
+        enemy.objectAttackCooldown = (std::max)(0.0f, enemy.objectAttackCooldown - seconds);
+        const VECTOR position = enemy.combat->GetPosition();
+        const int layer = static_cast<int>(position.y / BLOCK_SIZE);
+
+        // Keep attacking the current turret until it is destroyed; otherwise choose the nearest one.
+        int targetX = -1;
+        int targetZ = -1;
+        if (enemy.targetingTurret && build.HasObjectAt(enemy.targetX, enemy.targetZ))
         {
-            build.DamageWallAt(targetCell.first, targetCell.second, (std::max)(1, enemy.definition.damage));
-            if (!build.HasWallAt(targetCell.first, targetCell.second))
+            const auto existing = std::find_if(build.Objects().begin(), build.Objects().end(), [&](const PlacedObject& object)
             {
-                const int layer = static_cast<int>(enemy.combat->GetPosition().y / BLOCK_SIZE);
+                const auto* definition = build.FindDefinition(object.definitionId);
+                return object.x == enemy.targetX && object.y == enemy.targetZ &&
+                       definition && definition->kind == PlaceableKind::Turret;
+            });
+            if (existing != build.Objects().end())
+            {
+                targetX = existing->x;
+                targetZ = existing->y;
+            }
+        }
+        if (targetX < 0)
+        {
+            float nearestDistance = (std::numeric_limits<float>::max)();
+            for (const auto& object : build.Objects())
+            {
+                const auto* definition = build.FindDefinition(object.definitionId);
+                if (!definition || definition->kind != PlaceableKind::Turret)
+                    continue;
+                const float dx = Map::CellToWorldCenter(object.x) - position.x;
+                const float dz = Map::CellToWorldCenter(object.y) - position.z;
+                const float distance = dx * dx + dz * dz;
+                if (distance < nearestDistance)
+                {
+                    nearestDistance = distance;
+                    targetX = object.x;
+                    targetZ = object.y;
+                }
+            }
+        }
+
+        const bool wantsTurret = targetX >= 0;
+        int goalX = wantsTurret ? targetX : baseX;
+        int goalZ = wantsTurret ? targetZ : baseZ;
+        if (enemy.targetX != goalX || enemy.targetZ != goalZ ||
+            enemy.targetingTurret != wantsTurret || enemy.path.empty())
+        {
+            const int cellX = Map::WorldToCell(position.x);
+            const int cellZ = Map::WorldToCell(position.z);
+            auto newPath = FindPath(cellX, cellZ, layer, enemy.combat->GetRadius(), goalX, goalZ, build);
+            if (wantsTurret && newPath.empty())
+            {
+                goalX = baseX;
+                goalZ = baseZ;
+                newPath = FindPath(cellX, cellZ, layer, enemy.combat->GetRadius(), goalX, goalZ, build);
+                enemy.targetingTurret = false;
+            }
+            else
+            {
+                enemy.targetingTurret = wantsTurret;
+            }
+            enemy.targetX = goalX;
+            enemy.targetZ = goalZ;
+            enemy.path = std::move(newPath);
+            enemy.pathIndex = 0;
+        }
+
+        if (enemy.path.empty())
+            continue;
+        const size_t targetIndex = (std::min)(enemy.pathIndex + 1, enemy.path.size() - 1);
+        const auto targetCell = enemy.path[targetIndex];
+        if (build.HasObjectAt(targetCell.first, targetCell.second) && enemy.objectAttackCooldown <= 0.0f)
+        {
+            build.DamageObjectAt(targetCell.first, targetCell.second, (std::max)(1, enemy.definition.damage));
+            enemy.combat->TriggerAttackAnimation();
+            if (!build.HasObjectAt(targetCell.first, targetCell.second))
+            {
                 Map::WallMapA[layer][targetCell.second][targetCell.first] = -1;
                 Map::WallRotA[layer][targetCell.second][targetCell.first] = 0;
                 Map::WallColorMapA[layer][targetCell.second][targetCell.first] = 0;
+                Map::CollisionMap[layer][targetCell.second][targetCell.first] = -1;
+                Map::CollisionBoxOffsetXMap[layer][targetCell.second][targetCell.first] = 0;
+                Map::CollisionBoxOffsetZMap[layer][targetCell.second][targetCell.first] = 0;
+                Map::CollisionBoxSizeXMap[layer][targetCell.second][targetCell.first] = 0;
+                Map::CollisionBoxSizeZMap[layer][targetCell.second][targetCell.first] = 0;
                 GameWallMapA[layer][targetCell.second][targetCell.first] = -1;
                 GameWallRotA[layer][targetCell.second][targetCell.first] = 0;
                 GameWallColorMapA[layer][targetCell.second][targetCell.first] = 0;
+                GameCollisionMap[layer][targetCell.second][targetCell.first] = -1;
+                GameCollisionBoxOffsetXMap[layer][targetCell.second][targetCell.first] = 0;
+                GameCollisionBoxOffsetZMap[layer][targetCell.second][targetCell.first] = 0;
+                GameCollisionBoxSizeXMap[layer][targetCell.second][targetCell.first] = 0;
+                GameCollisionBoxSizeZMap[layer][targetCell.second][targetCell.first] = 0;
             }
-            enemy.wallAttackCooldown = 1.0f;
+            enemy.objectAttackCooldown = 1.0f;
         }
-    }
 
-    enemyManager.UpdateCustom([&](Enemy& managedEnemy, std::size_t enemyIndex)
-    {
-        if (enemyIndex >= enemies.size())
-            return;
-        auto& enemy = enemies[enemyIndex];
+        Enemy& managedEnemy = *enemy.combat;
         if (enemy.path.empty())
-            return;
-        const VECTOR position = managedEnemy.GetPosition();
+            continue;
+        const VECTOR currentPosition = managedEnemy.GetPosition();
         const size_t nextIndex = (std::min)(enemy.pathIndex + 1, enemy.path.size() - 1);
         const auto& nextCell = enemy.path[nextIndex];
-        if (build.HasWallAt(nextCell.first, nextCell.second))
-            return;
+        if (build.HasObjectAt(nextCell.first, nextCell.second))
+        {
+            managedEnemy.SetTargetPosition(VGet(Map::CellToWorldCenter(nextCell.first), currentPosition.y,
+                                                Map::CellToWorldCenter(nextCell.second)));
+            managedEnemy.SetMoveSpeed(0.0f);
+            managedEnemy.SetMoveStopDistance(0.0f);
+            managedEnemy.Update();
+            continue;
+        }
         while (enemy.pathIndex + 1 < enemy.path.size())
         {
-            const auto& nextWaypoint = enemy.path[enemy.pathIndex + 1];
-            const float dx = position.x - Map::CellToWorldCenter(nextWaypoint.first);
-            const float dz = position.z - Map::CellToWorldCenter(nextWaypoint.second);
+            const auto& waypoint = enemy.path[enemy.pathIndex + 1];
+            const float dx = currentPosition.x - Map::CellToWorldCenter(waypoint.first);
+            const float dz = currentPosition.z - Map::CellToWorldCenter(waypoint.second);
             if (dx * dx + dz * dz > 24.0f * 24.0f)
                 break;
             ++enemy.pathIndex;
         }
-        VECTOR target = VGet(Map::CellToWorldCenter(baseX), position.y, Map::CellToWorldCenter(baseZ));
-        float stopDistance = 80.0f;
+        VECTOR target = VGet(Map::CellToWorldCenter(enemy.targetX), currentPosition.y,
+                             Map::CellToWorldCenter(enemy.targetZ));
+        float stopDistance = enemy.targetingTurret ? 0.0f : 80.0f;
         if (enemy.pathIndex + 1 < enemy.path.size())
         {
             const auto& waypoint = enemy.path[enemy.pathIndex + 1];
-            target = VGet(Map::CellToWorldCenter(waypoint.first), position.y, Map::CellToWorldCenter(waypoint.second));
+            target = VGet(Map::CellToWorldCenter(waypoint.first), currentPosition.y,
+                          Map::CellToWorldCenter(waypoint.second));
             stopDistance = 0.0f;
         }
         managedEnemy.SetTargetPosition(target);
         managedEnemy.SetMoveStopDistance(stopDistance);
         managedEnemy.SetMoveSpeed((std::max)(0.0f, enemy.definition.speed) * seconds);
-        // 通行可能なマスを結ぶ経路に沿って進み、壁を突き抜けないようにする。
         managedEnemy.Update();
-    });
+    }
 
     std::vector<VECTOR> positionsBeforeSeparation(enemies.size());
     for (size_t i = 0; i < enemies.size(); ++i)
@@ -314,7 +401,7 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
 
     for (auto& enemy : enemies)
     {
-        if (!enemy.combat->IsActive())
+        if (!enemy.combat->IsActive() || enemy.targetingTurret)
             continue;
         const VECTOR position = enemy.combat->GetPosition();
         VECTOR toBase = VSub(VGet(Map::CellToWorldCenter(baseX), position.y, Map::CellToWorldCenter(baseZ)), position);

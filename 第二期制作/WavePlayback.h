@@ -47,15 +47,15 @@ private:
 		EnemyMelee* combat = nullptr;
 		std::vector<std::pair<int, int>> path;
 		size_t pathIndex = 0;
-<<<<<<< HEAD
 		float attackCooldown = 0.0f;
-		float wallAttackCooldown = 0.0f;
-=======
->>>>>>> develop
+		float objectAttackCooldown = 0.0f;
+		int targetX = -1;
+		int targetZ = -1;
+		bool targetingTurret = false;
 	};
 
 	void SpawnDueEnemies();
-	std::vector<std::pair<int, int>> FindPath(int startX, int startZ, int layer, float radius, const Build& build) const;
+	std::vector<std::pair<int, int>> FindPath(int startX, int startZ, int layer, float radius, int goalX, int goalZ, const Build& build) const;
 	void MoveEnemies(float seconds, Build& build);
 	void CollectPlayerDefeats(Build& build);
 	void ApplyEnemyContact(float seconds, Player& player);

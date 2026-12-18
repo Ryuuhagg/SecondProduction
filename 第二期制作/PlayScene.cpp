@@ -68,7 +68,7 @@ void PlayScene::Update()
         auto callbacks = std::make_shared<WaveBattleCallbacks>();
         callbacks->initializePlayer = [sharedEditor](Player& battlePlayer)
         {
-            sharedEditor->SyncPlacedWallsToGameMap();
+            sharedEditor->SyncPlacedObjectsToGameMap();
             sharedEditor->InitializeBattlePlayer(battlePlayer);
         };
         callbacks->respawnPlayer = [sharedEditor](Player& battlePlayer) { sharedEditor->RespawnBattlePlayer(battlePlayer); };
