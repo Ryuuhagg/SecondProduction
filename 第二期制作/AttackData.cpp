@@ -130,7 +130,7 @@ void DrawAttackArea(const AttackData& attack)
 
     case AttackShape::Circle: 
     {
-        float step = 2.0f * DX_PI / segments;
+        float step = 2.0f * DX_PI_F / segments;
 
         for (int i = 0; i < segments; i++) {
             float angle1 = step * i;
@@ -197,7 +197,7 @@ const AttackData MageNormalAttack = [] {
     attack.knockback = 3.0f;
     return attack;
 }();
-
+    
 const AttackData MageBlastAttack = [] {
     AttackData attack = MageNormalAttack;
     attack.radius = 28.0f;
@@ -221,6 +221,7 @@ AttackData WarriorSwingAttackArea = [] {
     attack.knockback = 5.0f;
     attack.hitTiming = 0.30f;
     attack.hitStopMs = 40;
+
     return attack;
     }();
 

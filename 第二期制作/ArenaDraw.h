@@ -6,6 +6,7 @@ class ArenaDraw
 {
 public:
 	void Draw(int baseX, int baseZ, int layer) const;
+	void DrawBase(int baseX, int baseZ, int layer) const;
 	int PlayerX(int baseX) const
 	{
 		return baseX;

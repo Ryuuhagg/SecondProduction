@@ -21,15 +21,22 @@ public:
 	void InitializeBattlePlayer(Player& battlePlayer) const;
 	void RespawnBattlePlayer(Player& battlePlayer) const;
 	void DrawBattleObjects() const;
+	void DrawPreparationPreview() const;
 	void SyncPlacedObjectsToGameMap() const;
 	void DrawEnemyCollisionDebug() const {
 		wavePlayback.GetEnemyManager().DrawCollisionDebug(Map::currentLayer);
 	}
 	bool BattleFinished() const { return waveManager.Phase() != WavePhase::Battle; }
 	bool BattleGameOver() const { return waveManager.Phase() == WavePhase::GameOver; }
+	bool BattleCleared() const { return waveManager.Phase() == WavePhase::Completed; }
 	int WaveNumber() const { return waveManager.Wave(); }
 	int RemainingEnemies() const { return wavePlayback.RemainingEnemies(); }
 	int TotalEnemies() const { return wavePlayback.TotalEnemies(); }
+	int RemainingEnemyHP() const { return wavePlayback.RemainingEnemyHP(); }
+	int TotalEnemyHP() const { return wavePlayback.TotalEnemyHP(); }
+	std::vector<VECTOR> MiniMapEnemyPositions() const { return wavePlayback.EnemyPositions(); }
+	std::vector<VECTOR> MiniMapObjectPositions() const;
+	int Money() const { return build.Money(); }
 	int BaseHP() const { return build.BaseHP(); }
 	int BaseMaxHP() const { return build.BaseMaxHP(); }
 	bool ExitRequested() const { return exitRequested; }
@@ -86,6 +93,7 @@ private:
 	int enemyDataField = 0;
 	int enemySpawnWaveFilter = 1;
 	std::filesystem::path waveDataDirectory;
+	int playerMaxHp = 1000;
 	int enemyNameInput = -1;
 	char enemyNameBuffer[128] = {};
 	std::string enemyDataEditorMessage;
@@ -106,10 +114,7 @@ private:
 	// 初期地形のテスト用ハッシュ。壁の購入とタレットの占有登録は比較対象に含めない。
 	unsigned long long mapHash = 0;
 	// 画面UIの領域。ボタンやHP表示の上をクリックしてもマップへ設置しないために使う。
-	static constexpr int LeftPanel = 220;
-	static constexpr int RightPanel = SCREEN_W - 300;
-	static constexpr int TopBar = 56;
-	static constexpr int ToolbarTop = 594;
-	static constexpr int SlotLeft = 240;
-	static constexpr int SlotWidth = 138;
+	static constexpr int ToolbarTop = 580;
+	static constexpr int SlotLeft = 220;
+	static constexpr int SlotWidth = 150;
 };

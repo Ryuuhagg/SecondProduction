@@ -40,6 +40,9 @@ class Player : public Character {
 	//ロックオン対象
 	const Enemy* m_lockOnTarget = nullptr;
 	bool m_attackTriggered = false;
+	VECTOR m_knockbackDirection = VGet(0.0f, 0.0f, 0.0f);
+	int m_knockbackFrames = 0;
+	float m_knockbackStep = 0.0f;
 	void BeginAttack(const AttackData& data, Cooldown& cooldown);
 	// キャラクターの職業
 	JobType m_jobType = JobType::Warrior;
@@ -63,6 +66,7 @@ public:
 	void Draw() override;
 
 	void StartHitStop(int ms);
+	void ApplyKnockback(VECTOR source, float distance = 120.0f, int frames = 12);
 	bool UpdateHitStop();
 	void Move();
 	void NormalAttack(const AttackData& data);
@@ -98,5 +102,7 @@ public:
 	}
 
 	JobType GetJob() const { return m_jobType; }
+	bool IsSkill1Ready() const { return m_skill1CoolDown.IsReady(); }
+	bool IsSkill2Ready() const { return m_skill2CoolDown.IsReady(); }
 	void SetJob(JobType job);
 };

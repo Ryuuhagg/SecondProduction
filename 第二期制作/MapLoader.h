@@ -1,6 +1,7 @@
 #pragma once
 #include "DxLib.h"
 #include "MapData.h"
+#include <vector>
 #include"Constant.h"
 void InitGameMap();
 void LoadGameMap();
@@ -8,11 +9,13 @@ void UpdateGameMap();
 void DrawGameMap();
 // 2026-05-18: ゲーム中に現在階層と通った道を確認できるミニマップを描くため追加。
 void DrawMiniMap(VECTOR playerPos);
+void DrawMiniMap(VECTOR playerPos, const std::vector<VECTOR>& enemyPositions, const std::vector<VECTOR>& objectPositions);
 
 bool HasWallEdge(int y, int z, int x, int edge);
 bool CanMoveCellToCell(int y, int fromX, int fromZ, int toX, int toZ);
 bool CanMoveWorldPosition(float worldX, float worldZ, float radius);
 bool CanMoveWorldPosition(float worldX, float worldZ, float radius, float currentY);
+bool CanEnemyMoveWorldPosition(int layer, float worldX, float worldZ, float radius, float currentY);
 bool ProjectileBlocked(VECTOR point, float radius, int layer);
 bool CanCameraMoveWorldPosition(float worldX, float worldZ, float radius, float currentY);
 bool IsGoalWorldPosition(float worldX, float worldZ);

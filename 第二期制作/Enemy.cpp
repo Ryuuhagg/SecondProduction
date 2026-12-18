@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
+
 #pragma region === Enemy ===
 Enemy::Enemy(float speed, int maxHp) : Character(speed, maxHp), m_isActive(false), m_radius(10), m_targetPos(VGet(0,0,0)) {}
 using namespace EnemyTuning;
@@ -26,7 +27,7 @@ void Enemy::Update() {
     }
     if (m_knockbackTime > 0)
     {
-        pos = VAdd(pos, VScale(m_knockbackDir, m_knockback));
+        MoveWithCollision(VAdd(pos, VScale(m_knockbackDir, m_knockback)));
         --m_knockbackTime;
     }
     else if (m_stanFlame > 0)
@@ -128,6 +129,24 @@ void ResolveEnemyRepulsion(Enemy& a, Enemy& b)
     if (!b.IsWindingUp()) b.AddPosition(VScale(push, a.IsWindingUp() ? 2.0f : 1.0f));
 }
 
+bool Enemy::CanStandAt(VECTOR position) const
+{
+    const int layer = static_cast<int>(position.y / BLOCK_SIZE);
+    return CanEnemyMoveWorldPosition(layer, position.x, position.z, m_radius, position.y);
+}
+
+void Enemy::MoveWithCollision(VECTOR nextPosition)
+{
+    const int layer = static_cast<int>(pos.y / BLOCK_SIZE);
+    VECTOR resolved = pos;
+    if (CanEnemyMoveWorldPosition(layer, nextPosition.x, resolved.z, m_radius, pos.y))
+        resolved.x = nextPosition.x;
+    if (CanEnemyMoveWorldPosition(layer, resolved.x, nextPosition.z, m_radius, pos.y))
+        resolved.z = nextPosition.z;
+    pos.x = resolved.x;
+    pos.z = resolved.z;
+}
+
 void Enemy::MoveTowardTarget(float stopDistance)
 {
     VECTOR direction = VSub(m_targetPos, pos);
@@ -138,7 +157,7 @@ void Enemy::MoveTowardTarget(float stopDistance)
 
     m_facingAngle = atan2f(direction.x, direction.z);
     const float step = (std::min)(m_speed, distance - stopDistance);
-    pos = VAdd(pos, VScale(VScale(direction, 1.0f / distance), step));
+    MoveWithCollision(VAdd(pos, VScale(VScale(direction, 1.0f / distance), step)));
 }
 
 void Enemy::SetTargetPosition(VECTOR targetPos)
@@ -193,7 +212,10 @@ void Enemy::UpdateAttack(Player& player, float seconds)
     if (IsWindingUp()) return;
     m_cooldownRemaining = cooldownSeconds;
     m_attackAnimationRemaining = attackAnimationFrames;
-    if (player.IsHitBy(attack)) player.Damage(m_attack);
+    if (player.IsHitBy(attack)) {
+        player.Damage(m_attack);
+        player.ApplyKnockback(pos);
+    }
 }
 
 VECTOR Enemy::AttackRotation(float yaw) const

@@ -9,6 +9,7 @@
 #include <limits>
 #include <queue>
 #include <utility>
+#include <tuple>
 
 extern int GameWallMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 extern int GameWallRotA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
@@ -24,7 +25,7 @@ namespace
 // 移動範囲を1タイル以内に保ち、大きいモデルでも端の出現位置から移動できるようにする。
 float EnemyMovementRadius(float size)
 {
-    return (std::min)(80.0f * size, BLOCK_SIZE * 0.45f);
+    return (std::min)(100.0f * size, BLOCK_SIZE * 0.45f);
 }
 }
 
@@ -43,10 +44,18 @@ void WavePlayback::Start(const WaveData& data, int wave, int layer, int goalX, i
 			continue;
 		const auto* definition = data.FindEnemy(spawn.enemyId);
 		const float radius = definition ? EnemyMovementRadius(definition->size) : 80.0f;
-		queues.push_back({spawn, spawn.count, 0.0f, FindPath(spawn.x, spawn.z, spawn.layer, radius, baseX, baseZ, build)});
+		queues.push_back({spawn, spawn.count, spawn.startDelay, FindPath(spawn.x, spawn.z, spawn.layer, radius, baseX, baseZ, build)});
 		totalCount += spawn.count;
 		pendingCount += spawn.count;
 	}
+	long long initialHP = 0;
+	for (const auto& spawn : queues)
+	{
+		const auto* definition = data.FindEnemy(spawn.definition.enemyId);
+		if (definition)
+			initialHP += static_cast<long long>((std::max)(0, definition->hp)) * spawn.definition.count;
+	}
+	totalEnemyHP = static_cast<int>((std::min)(initialHP, static_cast<long long>((std::numeric_limits<int>::max)())));
 	enemies.reserve(static_cast<size_t>(totalCount));
 }
 
@@ -132,6 +141,61 @@ std::vector<std::pair<int, int>> WavePlayback::FindPath(int startX, int startZ, 
     return path;
 }
 
+std::vector<VECTOR> WavePlayback::EnemyPositions() const
+{
+    std::vector<VECTOR> positions;
+    positions.reserve(enemies.size());
+    for (const auto& enemy : enemies)
+        if (enemy.combat->IsActive() && enemy.combat->IsAlive())
+            positions.push_back(enemy.combat->GetPosition());
+    return positions;
+}
+
+int WavePlayback::RemainingEnemyHP() const
+{
+    long long remainingHP = 0;
+    for (const auto& enemy : enemies)
+        if (enemy.combat->IsActive() && enemy.combat->IsAlive())
+            remainingHP += (std::max)(0, enemy.combat->GetHp());
+    for (const auto& queue : queues)
+    {
+        if (queue.remaining <= 0 || !settings)
+            continue;
+        const auto* definition = settings->FindEnemy(queue.definition.enemyId);
+        if (definition)
+            remainingHP += static_cast<long long>((std::max)(0, definition->hp)) * queue.remaining;
+    }
+    return static_cast<int>((std::min)(remainingHP, static_cast<long long>((std::numeric_limits<int>::max)())));
+}
+
+std::vector<std::vector<VECTOR>> WavePlayback::PreviewRoutes(const WaveData& data, int wave, int layer,
+                                                                int goalX, int goalZ, const Build& build) const
+{
+    std::vector<std::vector<VECTOR>> routes;
+    std::vector<std::tuple<int, int, int>> seenSpawns;
+    for (const auto& spawn : data.spawns)
+    {
+        if (spawn.wave != wave || spawn.layer != layer)
+            continue;
+        const auto key = std::make_tuple(spawn.layer, spawn.x, spawn.z);
+        if (std::find(seenSpawns.begin(), seenSpawns.end(), key) != seenSpawns.end())
+            continue;
+        seenSpawns.push_back(key);
+        const auto* definition = data.FindEnemy(spawn.enemyId);
+        const float radius = definition ? EnemyMovementRadius(definition->size) : 80.0f;
+        const auto cells = FindPath(spawn.x, spawn.z, layer, radius, goalX, goalZ, build);
+        if (cells.empty())
+            continue;
+        std::vector<VECTOR> route;
+        route.reserve(cells.size());
+        for (const auto& cell : cells)
+            route.push_back(VGet(Map::CellToWorldCenter(cell.first), spawn.layer * BLOCK_SIZE + 28.0f,
+                                 Map::CellToWorldCenter(cell.second)));
+        routes.push_back(std::move(route));
+    }
+    return routes;
+}
+
 void WavePlayback::SpawnDueEnemies()
 {
 	if (!settings)
@@ -157,8 +221,9 @@ void WavePlayback::SpawnDueEnemies()
 			}
 			--queue.remaining;
 			--pendingCount;
-			queue.nextSpawnTime += queue.definition.interval;
-			if (queue.definition.interval > 0.0f && elapsed < queue.nextSpawnTime)
+			const float interval = queue.definition.interval > 0.0f ? queue.definition.interval : 1.0f;
+			queue.nextSpawnTime += interval;
+			if (elapsed < queue.nextSpawnTime)
 				break;
 		}
 	}
@@ -248,6 +313,7 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
             continue;
 
         enemy.objectAttackCooldown = (std::max)(0.0f, enemy.objectAttackCooldown - seconds);
+        enemy.baseAttackCooldown = (std::max)(0.0f, enemy.baseAttackCooldown - seconds);
         const VECTOR position = enemy.combat->GetPosition();
         const int layer = static_cast<int>(position.y / BLOCK_SIZE);
 
@@ -370,7 +436,7 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
         }
         VECTOR target = VGet(Map::CellToWorldCenter(enemy.targetX), currentPosition.y,
                              Map::CellToWorldCenter(enemy.targetZ));
-        float stopDistance = enemy.targetingTurret ? 0.0f : 80.0f;
+        float stopDistance = enemy.targetingTurret ? 0.0f : 360.0f;
         if (enemy.pathIndex + 1 < enemy.path.size())
         {
             const auto& waypoint = enemy.path[enemy.pathIndex + 1];
@@ -395,8 +461,18 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
             continue;
         const VECTOR position = enemy.combat->GetPosition();
         const int layer = static_cast<int>(position.y / BLOCK_SIZE);
-        if (!Map::CanStand(position.x, position.z, enemy.combat->GetRadius(), layer))
-            enemy.combat->AddPosition(VSub(positionsBeforeSeparation[i], position));
+        if (!enemy.targetingTurret && layer == baseLayer)
+        {
+            VECTOR fromBase = VSub(position, VGet(Map::CellToWorldCenter(baseX), position.y,
+                                                  Map::CellToWorldCenter(baseZ)));
+            fromBase.y = 0.0f;
+            const float distance = VSize(fromBase);
+            if (distance < 360.0f && distance > 0.001f)
+                enemy.combat->AddPosition(VScale(fromBase, (360.0f - distance) / distance));
+        }
+        const VECTOR separatedPosition = enemy.combat->GetPosition();
+        if (!enemy.combat->CanStandAt(separatedPosition))
+            enemy.combat->AddPosition(VSub(positionsBeforeSeparation[i], separatedPosition));
     }
 
     for (auto& enemy : enemies)
@@ -406,11 +482,12 @@ void WavePlayback::MoveEnemies(float seconds, Build& build)
         const VECTOR position = enemy.combat->GetPosition();
         VECTOR toBase = VSub(VGet(Map::CellToWorldCenter(baseX), position.y, Map::CellToWorldCenter(baseZ)), position);
         toBase.y = 0.0f;
-        if (static_cast<int>(position.y / BLOCK_SIZE) == baseLayer && VSize(toBase) <= 80.0f)
+        if (static_cast<int>(position.y / BLOCK_SIZE) == baseLayer && VSize(toBase) <= 400.0f &&
+            enemy.baseAttackCooldown <= 0.0f)
         {
-            enemy.combat->Deactivate();
-            --aliveCount;
+            enemy.combat->TriggerAttackAnimation();
             build.DamageBase(enemy.definition.damage);
+            enemy.baseAttackCooldown = 1.0f;
         }
     }
 }

@@ -9,3 +9,4 @@ extern ModelData cat;
 extern ModelData bee;
 extern ModelData bunny;
 extern ModelData warrior;
+extern ModelData mage;

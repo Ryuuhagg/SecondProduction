@@ -9,7 +9,7 @@ using namespace std;
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow) {
 
 	SetGraphMode(WIDTH, HEIGHT, 32);
-	ChangeWindowMode(TRUE);
+	ChangeWindowMode(FALSE);
 	SetMainWindowText("迷路");
 	if (DxLib_Init() == -1) return -1;
 	//SetUseLighting(FALSE);

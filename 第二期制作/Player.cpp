@@ -6,7 +6,7 @@
 #include"EnemyManager.h"
 
 #pragma region === Player ===
-Player::Player() :Character(10, 10000), m_normalAttackCoolDown(1000), m_skill1CoolDown(1000),m_skill2CoolDown(1000)
+Player::Player() :Character(10, 1000), m_normalAttackCoolDown(1000), m_skill1CoolDown(1000),m_skill2CoolDown(1000)
 {
     Init();
 }
@@ -18,6 +18,8 @@ void Player::Init() {
     m_isAttacking = m_hitPending = m_attackTriggered = false;
     m_attackTimer.Stop();
     m_hitStopTimer.Stop();
+    m_knockbackFrames = 0;
+    m_knockbackStep = 0.0f;
     ChangeModel(warrior);
     MV1SetScale(m_model, VGet(0.5f, 0.5f, 0.5f));
     pos = GetStartPosition();
@@ -42,6 +44,18 @@ void Player::Respawn(VECTOR startPosition, int layer) {
     m_hitPending = false;
     m_hitStopTimer.Stop();
     m_attackTimer.Stop();
+    m_knockbackFrames = 0;
+    m_knockbackStep = 0.0f;
+}
+
+void Player::ApplyKnockback(VECTOR source, float distance, int frames) {
+    VECTOR direction = VSub(pos, source);
+    direction.y = 0.0f;
+    if (VSize(direction) <= 0.001f)
+        direction = VGet(0.0f, 0.0f, 1.0f);
+    m_knockbackDirection = VNorm(direction);
+    m_knockbackFrames = (std::max)(1, frames);
+    m_knockbackStep = (std::max)(0.0f, distance) / m_knockbackFrames;
 }
 
 void Player::StartHitStop(int ms) {
@@ -84,7 +98,7 @@ void Player::Update() {
         Skill2(WarriorSpinAttackArea);
     }
 
-    if(!m_isAttacking)
+    if (!m_isAttacking || m_knockbackFrames > 0)
         Move();
 
     UpdateState();
@@ -108,8 +122,8 @@ void Player::Draw() {
 }
 
 void Player::Move() {
-    float x = Input::GetAxisLX();
-    float y = Input::GetAxisLY();
+    float x = m_isAttacking ? 0.0f : Input::GetAxisLX();
+    float y = m_isAttacking ? 0.0f : Input::GetAxisLY();
 
     float moveX = 0;
     float moveZ = 0;
@@ -146,6 +160,11 @@ void Player::Move() {
     VECTOR nextPos = pos;
     nextPos.x += moveX * currentSpeed;
     nextPos.z += moveZ * currentSpeed;
+    if (m_knockbackFrames > 0) {
+        nextPos.x += m_knockbackDirection.x * m_knockbackStep;
+        nextPos.z += m_knockbackDirection.z * m_knockbackStep;
+        --m_knockbackFrames;
+    }
     pos = ResolvePlayerMapCollisionForPlayer(pos, nextPos, playerRadius, y, m_layer);
 
 }
@@ -379,6 +398,7 @@ VECTOR Player::GetForward() const {
 void Player::SetCameraAngle(Angle& a) { C_angle = a; }
 
 void Player::SetJob(JobType job) {
+    const bool changed = m_jobType != job;
     m_jobType = job;
     switch (job) {
     case JobType::Warrior:
@@ -386,9 +406,17 @@ void Player::SetJob(JobType job) {
         break;
     case JobType::Mage:
         m_jobData = Mage;
+        if (changed) {
+            ChangeModel(mage);
+            MV1SetScale(m_model, VGet(0.5f, 0.5f, 0.5f));
+        }
         break;
     }
 
+    if (job == JobType::Warrior && changed) {
+        ChangeModel(warrior);
+        MV1SetScale(m_model, VGet(0.5f, 0.5f, 0.5f));
+    }
     m_speed = m_jobData.speed;
 }
 #pragma endregion

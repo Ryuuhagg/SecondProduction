@@ -40,7 +40,8 @@ struct EnemySpawn
 	int z = 4;
 	// この出現点から出す敵の数。プレビューはモデル1個とxN表示で数を示す。
 	int count = 1;
-	float interval = 0;
+	float interval = 1.0f;
+	float startDelay = 0; // Seconds after the wave begins before this spawn row starts.
 };
 
 // 敵の種類・フェーズ・出現点の3つのCSVをまとめて読込／保存する。

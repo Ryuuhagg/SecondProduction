@@ -41,7 +41,9 @@ bool WaveData::ReadRows(const std::filesystem::path& path, const std::string& he
 		line.erase(0, 3);
 	const bool legacyEnemyHeader = path.filename() == "enemy_types.csv" &&
 	                               line == "id,name,model_id,hp,damage,speed,reward";
-	if (line != header && !legacyEnemyHeader)
+	const bool legacySpawnHeader = path.filename() == "enemy_spawns.csv" &&
+	                               line == "wave,enemy_id,layer,x,z,count,interval_seconds";
+	if (line != header && !legacyEnemyHeader && !legacySpawnHeader)
 	{
 		error = "Invalid header in " + path.filename().string();
 		return false;
@@ -59,7 +61,8 @@ bool WaveData::ReadRows(const std::filesystem::path& path, const std::string& he
 			columns.push_back(column);
 		// 列が足りない・多い・末尾が空欄の行を拒否し、固定の列番号で読む処理を保護する。
 		const bool legacyEnemyRow = path.filename() == "enemy_types.csv" && fields == 8 && columns.size() == 7;
-		if ((columns.size() != fields && !legacyEnemyRow) || line.back() == ',')
+		const bool legacySpawnRow = path.filename() == "enemy_spawns.csv" && fields == 8 && columns.size() == 7;
+		if ((columns.size() != fields && !legacyEnemyRow && !legacySpawnRow) || line.back() == ',')
 		{
 			error = "Invalid fields in " + path.filename().string();
 			return false;
@@ -116,18 +119,20 @@ bool WaveData::Load(const std::filesystem::path& directory, std::string& error)
 	}
 	rows.clear();
 	// 最後に出現点を読む。ウェーブ番号・敵ID・階層・X・Z・出現数・出現間隔(秒)の順。
-	if (!ReadRows(directory / "enemy_spawns.csv", "wave,enemy_id,layer,x,z,count,interval_seconds", 7, rows, error))
+	if (!ReadRows(directory / "enemy_spawns.csv", "wave,enemy_id,layer,x,z,count,interval_seconds,start_delay_seconds", 8, rows, error))
 		return false;
 	for (const auto& row : rows)
 	{
 		EnemySpawn spawn;
 		if (!Number(row[0], spawn.wave) || !Number(row[1], spawn.enemyId) || !Number(row[2], spawn.layer) ||
 		    !Number(row[3], spawn.x) || !Number(row[4], spawn.z) || !Number(row[5], spawn.count) ||
-		    !Number(row[6], spawn.interval))
+		    !Number(row[6], spawn.interval) || (row.size() == 8 && !Number(row[7], spawn.startDelay)))
 		{
 			error = "Invalid spawn number";
 			return false;
 		}
+		if (spawn.interval <= 0.0f)
+			spawn.interval = 1.0f; // Old CSV rows now spawn one enemy per second.
 		draft.spawns.push_back(spawn);
 	}
 	// 3種類を読み終えてから相互参照を確認する。出現点に指定した敵ID・ウェーブが存在しなければ失敗。
@@ -209,7 +214,8 @@ bool WaveData::Validate(std::string& error) const
 		// 出現点が存在する敵・ウェーブを参照しているかを確認し、階層とマス番号も固定マップの範囲に収める。
 		if (!waves.count(spawn.wave) || !FindEnemy(spawn.enemyId) || spawn.layer < 0 || spawn.layer >= 8 ||
 		    spawn.x < 0 || spawn.x >= 20 || spawn.z < 0 || spawn.z >= 20 || spawn.count <= 0 || spawn.count > 1000 ||
-		    !std::isfinite(spawn.interval) || spawn.interval < 0 || spawn.interval > 60)
+		    !std::isfinite(spawn.interval) || spawn.interval < 0 || spawn.interval > 60 ||
+		    !std::isfinite(spawn.startDelay) || spawn.startDelay < 0 || spawn.startDelay > 3600)
 		{
 			error = "Invalid spawn or missing enemy/wave reference";
 			return false;
@@ -254,10 +260,10 @@ bool WaveData::Save(const std::filesystem::path& directory, std::string& error) 
 		content[1] << "wave,prepare_seconds,auto_start\n";
 		for (const auto& phase : phases)
 			content[1] << phase.wave << ',' << phase.prepareSeconds << ',' << (phase.autoStart ? 1 : 0) << '\n';
-		content[2] << "wave,enemy_id,layer,x,z,count,interval_seconds\n";
+		content[2] << "wave,enemy_id,layer,x,z,count,interval_seconds,start_delay_seconds\n";
 		for (const auto& spawn : spawns)
 			content[2] << spawn.wave << ',' << spawn.enemyId << ',' << spawn.layer << ',' << spawn.x << ',' << spawn.z
-			           << ',' << spawn.count << ',' << spawn.interval << '\n';
+			           << ',' << spawn.count << ',' << spawn.interval << ',' << spawn.startDelay << '\n';
 		// 先に3ファイル分の一時ファイルを作る。この段階では元のCSVを変更しない。
 		for (size_t i = 0; i < names.size(); ++i)
 		{

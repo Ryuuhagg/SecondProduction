@@ -37,6 +37,7 @@ protected:
     static constexpr int attackAnimationFrames = 12;
     int m_attackAnimationRemaining = 0;
     void MoveTowardTarget(float stopDistance);
+    void MoveWithCollision(VECTOR nextPosition);
 public:
     Enemy(float speed, int maxHp);
     virtual ~Enemy() = default;
@@ -68,6 +69,7 @@ public:
     VECTOR GetPosition() const { return pos; }
     float GetFacingAngle() const { return m_facingAngle; }
     float GetRadius() const { return m_radius; }
+    bool CanStandAt(VECTOR position) const;
     void SetRadius(float radius) { m_radius = radius; }
     bool IsActive() const { return m_isActive; }
     void Deactivate() { m_isActive = false; }

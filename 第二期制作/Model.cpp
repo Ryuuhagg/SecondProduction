@@ -6,4 +6,4 @@ ModelData bee = { "mv1Model/animal-bee.mv1"};
 ModelData bunny = { "mv1Model/animal-bunny.mv1"};
 
 ModelData warrior = {"mv1Model/Warrior.mv1"};
-ModelData mage = {};
+ModelData mage = {"mv1Model/Mage.mv1"};

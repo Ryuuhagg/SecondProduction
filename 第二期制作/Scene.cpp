@@ -793,6 +793,7 @@ void Game::Init() {
 	wavePreviousFrame = GetNowCount();
 	waveRespawnTimer = 0.0f;
 	waveGameOver = false;
+	waveGameClear = false;
 	isPause = false;
 	goTitle = false;
 
@@ -851,31 +852,93 @@ void Game::Draw() {
 	p.DrawLockOnIndicator();
 	// 2026-06-12: ?G?{???G?e??EVENT?`?îY?î‘????`?????????B
 	//DrawGameEnemies();
-	DrawMiniMap(p.GetPosition());
-	DrawGameObjectHUD();
-	DrawString(20, 116, p.GetJob() == JobType::Mage ? "[F4] Mage" : "[F4] Warrior", WHITE, BLACK);
-	if (showEnemyCollision) {
-		DrawString(20, HEIGHT - 84, "[F3] Player hurtbox", GetColor(70, 255, 110), BLACK);
-		DrawString(20, HEIGHT - 62, "Enemy attack", GetColor(255, 55, 100), BLACK);
-		DrawString(20, HEIGHT - 40, "Enemy body / hurtbox", GetColor(255, 110, 60), BLACK);
-	}
-	DrawFormatString(20, 142, WHITE, "hp %d", p.GetHp());
+	int elapsed = (timer.Elapsed() / 1000) % 60;
+	int minutes = timer.Elapsed() / 60000;
 	if (waveBattle)
 	{
-		DrawFormatString(20, 162, WHITE, "WAVE %d", waveBattle->waveNumber ? waveBattle->waveNumber() : 0);
-		DrawFormatString(20, 182, WHITE, "ENEMY %d / %d", waveBattle->enemiesRemaining ? waveBattle->enemiesRemaining() : 0, waveBattle->totalEnemies ? waveBattle->totalEnemies() : 0);
-		DrawFormatString(20, 202, WHITE, "BASE %d / %d", waveBattle->baseHP ? waveBattle->baseHP() : 0, waveBattle->baseMaxHP ? waveBattle->baseMaxHP() : 0);
-		if (waveGameOver)
+		const std::vector<VECTOR> enemies = waveBattle->enemyPositions ? waveBattle->enemyPositions() : std::vector<VECTOR>{};
+		const std::vector<VECTOR> objects = waveBattle->objectPositions ? waveBattle->objectPositions() : std::vector<VECTOR>{};
+		DrawMiniMap(p.GetPosition(), enemies, objects);
+
+		const int background = GetColor(18, 24, 34);
+		const int border = GetColor(205, 214, 222);
+		const int ratio = (std::max)(0, (std::min)(100, p.GetHp() * 100 / (std::max)(1, p.GetMaxHp())));
+		DrawBox(24, 22, 284, 44, background, TRUE);
+		DrawBox(26, 24, 26 + 256 * ratio / 100, 42, GetColor(61, 177, 232), TRUE);
+		DrawBox(24, 22, 284, 44, border, FALSE);
+		DrawFormatString(24, 50, WHITE, "HP %d / %d", p.GetHp(), p.GetMaxHp());
+		DrawString(24, 76, p.GetJob() == JobType::Mage ? "MAGE" : "WARRIOR", WHITE, BLACK);
+
+		const int remainingHP = waveBattle->remainingEnemyHP ? waveBattle->remainingEnemyHP() : 0;
+		const int totalEnemyHP = (std::max)(1, waveBattle->totalEnemyHP ? waveBattle->totalEnemyHP() : 1);
+		const int enemyHPRatio = (std::max)(0, (std::min)(100, static_cast<int>(static_cast<long long>(remainingHP) * 100 / totalEnemyHP)));
+		const int enemyBarLeft = WIDTH / 2 - 260, enemyBarRight = WIDTH / 2 + 260;
+		DrawBox(enemyBarLeft, 18, enemyBarRight, 86, background, TRUE);
+		DrawBox(enemyBarLeft, 18, enemyBarRight, 86, border, FALSE);
+		DrawLine(enemyBarLeft - 92, 42, enemyBarLeft - 12, 42, border, 2);
+		DrawLine(enemyBarRight + 12, 42, enemyBarRight + 92, 42, border, 2);
+		DrawBox(enemyBarLeft + 18, 52, enemyBarRight - 18, 68, GetColor(55, 32, 39), TRUE);
+		const int enemyFillRight = enemyBarLeft + 18 + (enemyBarRight - enemyBarLeft - 36) * enemyHPRatio / 100;
+		DrawBox(enemyBarLeft + 18, 52, enemyFillRight, 68, GetColor(222, 69, 75), TRUE);
+		DrawBox(enemyBarLeft + 18, 52, enemyBarRight - 18, 68, border, FALSE);
+		DrawString(WIDTH / 2 - 48, 27, "ENEMY HP", WHITE);
+		DrawFormatString(WIDTH / 2 - 48, 94, WHITE, "WAVE %d", waveBattle->waveNumber ? waveBattle->waveNumber() : 0);
+		DrawFormatString(WIDTH / 2 - 28, 118, WHITE, "%02d:%02d", minutes, elapsed);
+
+		DrawCircle(48, HEIGHT - 42, 14, GetColor(255, 207, 63), TRUE);
+		DrawFormatString(72, HEIGHT - 55, WHITE, "GOLD %d", waveBattle->money ? waveBattle->money() : 0);
+
+		const int baseHp = waveBattle->baseHP ? waveBattle->baseHP() : 0;
+		const int baseMaxHp = (std::max)(1, waveBattle->baseMaxHP ? waveBattle->baseMaxHP() : 1);
+		const int baseRatio = (std::max)(0, (std::min)(100, baseHp * 100 / baseMaxHp));
+		const int baseLeft = 285, baseRight = WIDTH - 285;
+		const int baseTop = HEIGHT - 62, baseBottom = HEIGHT - 28;
+		const int baseColor = baseRatio > 50 ? GetColor(74, 194, 121) : (baseRatio > 20 ? GetColor(238, 174, 55) : GetColor(225, 69, 68));
+		DrawBox(baseLeft, baseTop, baseRight, baseBottom, background, TRUE);
+		DrawBox(baseLeft + 3, baseTop + 3, baseLeft + 3 + (baseRight - baseLeft - 6) * baseRatio / 100, baseBottom - 3, baseColor, TRUE);
+		DrawBox(baseLeft, baseTop, baseRight, baseBottom, border, FALSE);
+		DrawFormatString(WIDTH / 2 - 80, baseTop - 24, WHITE, "BASE %d / %d", baseHp, baseMaxHp);
+
+		const int skillY = HEIGHT - 48;
+		const auto drawSkill = [&](int x, const char* label, bool ready)
+		{
+			const int color = ready ? GetColor(69, 132, 192) : GetColor(72, 78, 88);
+			DrawCircle(x, skillY, 28, color, TRUE);
+			DrawCircle(x, skillY, 28, border, FALSE);
+			DrawString(x - 5, skillY - 8, label, WHITE, color);
+		};
+		drawSkill(WIDTH - 148, "Q", p.IsSkill2Ready());
+		drawSkill(WIDTH - 72, "E", p.IsSkill1Ready());
+
+		if (showEnemyCollision)
+		{
+			DrawString(20, HEIGHT - 132, "[F3] Player hurtbox", GetColor(70, 255, 110), BLACK);
+			DrawString(20, HEIGHT - 110, "Enemy attack", GetColor(255, 55, 100), BLACK);
+			DrawString(20, HEIGHT - 88, "Enemy body / hurtbox", GetColor(255, 110, 60), BLACK);
+		}
+		if (waveGameOver || waveGameClear)
 		{
 			SetDrawBlendMode(DX_BLENDMODE_ALPHA, 190); DrawBox(0, 0, WIDTH, HEIGHT, BLACK, TRUE); SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
-			DrawFormatStringToHandle(WIDTH / 2 - 100, HEIGHT / 2, WHITE, FontManager::Get(48), "GAME OVER");
+			const bool cleared = waveGameClear;
+			DrawFormatStringToHandle(WIDTH / 2 - (cleared ? 150 : 100), HEIGHT / 2 - 42, cleared ? GetColor(255, 220, 110) : WHITE, FontManager::Get(48), cleared ? "GAME CLEAR" : "GAME OVER");
+			DrawString(WIDTH / 2 - 108, HEIGHT / 2 + 24, cleared ? "ALL WAVES COMPLETE" : "BASE DESTROYED", WHITE);
+			DrawString(WIDTH / 2 - 108, HEIGHT / 2 + 64, cleared ? "ENTER / ESC: MAP SELECT" : "ENTER / ESC: RETURN", WHITE);
 		}
 	}
-
-	elapsed = (timer.Elapsed() / 1000) % 60;
-	int minutes = timer.Elapsed() / 60000;
-
-	DrawFormatStringToHandle(WIDTH / 2, 100, WHITE, FontManager::Get(32), "%02d:%02d", minutes, elapsed);
+	else
+	{
+		DrawMiniMap(p.GetPosition());
+		DrawGameObjectHUD();
+		DrawString(20, 116, p.GetJob() == JobType::Mage ? "[F4] Mage" : "[F4] Warrior", WHITE, BLACK);
+		if (showEnemyCollision)
+		{
+			DrawString(20, HEIGHT - 84, "[F3] Player hurtbox", GetColor(70, 255, 110), BLACK);
+			DrawString(20, HEIGHT - 62, "Enemy attack", GetColor(255, 55, 100), BLACK);
+			DrawString(20, HEIGHT - 40, "Enemy body / hurtbox", GetColor(255, 110, 60), BLACK);
+		}
+		DrawFormatString(20, 142, WHITE, "hp %d", p.GetHp());
+		DrawFormatStringToHandle(WIDTH / 2, 100, WHITE, FontManager::Get(32), "%02d:%02d", minutes, elapsed);
+	}
 
 	// 2026-07-15: äKëwÇÇ‹ÇΩÇÆéûÇÕâÊñ ëSëÃÇà√ì]Ç≥ÇπÅA1ëwÇ∏Ç¬êÿÇËë÷ÇÌÇ¡ÇΩÇÊÇ§Ç…å©ÇπÇÈÅB
 
@@ -923,6 +986,16 @@ void Game::Update() {
 
 		if (waveBattle)
 		{
+			if (waveGameOver || waveGameClear)
+			{
+				timer.Pause();
+				if (Input::IsKeyTrigger(KEY_INPUT_RETURN) || Input::IsKeyTrigger(KEY_INPUT_ESCAPE))
+				{
+					if (waveGameClear) manager.ChangeScene<Select, Slide>();
+					else if (waveBattle->returnToPreparation) waveBattle->returnToPreparation(manager);
+				}
+				return;
+			}
 			const bool wasAlive = p.IsAlive();
 			if (wasAlive && waveBattle->updateLockOn)
 				waveBattle->updateLockOn(p);
@@ -942,14 +1015,14 @@ void Game::Update() {
 			}
 			if (wasAlive && !p.IsAlive()) waveRespawnTimer = 5.0f;
 			if (waveBattle->gameOver && waveBattle->gameOver()) waveGameOver = true;
-			if (waveGameOver)
-			{
-				timer.Pause();
-				if (Input::IsKeyTrigger(KEY_INPUT_RETURN) || Input::IsKeyTrigger(KEY_INPUT_ESCAPE))
-				{ if (waveBattle->returnToPreparation) waveBattle->returnToPreparation(manager); return; }
-			}
+			else if (waveBattle->cleared && waveBattle->cleared()) waveGameClear = true;
 			else if (waveBattle->finished && waveBattle->finished())
 			{ if (waveBattle->returnToPreparation) waveBattle->returnToPreparation(manager); return; }
+			if (waveGameOver || waveGameClear)
+			{
+				timer.Pause();
+				return;
+			}
 		}
 		else
 		{

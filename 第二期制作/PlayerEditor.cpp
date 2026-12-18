@@ -1,9 +1,11 @@
 #include "PlayerEditor.h"
+#include "EnemyPreview.h"
 #include "Input.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <cstring>
 extern int GameWallMapA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
 extern int GameWallRotA[BLOCK_NUM_Y][BLOCK_NUM_Z][BLOCK_NUM_X];
@@ -25,6 +27,15 @@ bool PlayerEditor::Initialize(const std::string& catalog, const std::string& map
 		return false;
 	const auto dataRoot = std::filesystem::path(catalog).parent_path();
     waveDataDirectory = dataRoot;
+    playerMaxHp = 1000;
+    {
+        std::ifstream settings(dataRoot / "player_settings.csv");
+        std::string header;
+        int loadedMaxHp = 0;
+        if (settings && std::getline(settings, header) && header == "max_hp" && settings >> loadedMaxHp && loadedMaxHp >= 1 && loadedMaxHp <= 1000000)
+            playerMaxHp = loadedMaxHp;
+        player.SetMaxHp(playerMaxHp);
+    }
 	if (!waveData.Load(dataRoot, error))
 		return false;
 	// WaveManagerに渡すwaveDataはこの画面のメンバー。初期化後も寿命が続くので参照切れにならない。
@@ -137,7 +148,8 @@ bool PlayerEditor::Initialize(const std::string& catalog, const std::string& map
 // マップ操作ができる画面領域。HP表示やボタン・選択欄へのクリックを設置操作にしない。
 bool PlayerEditor::OnWorkspace(int x, int y) const
 {
-	return x >= LeftPanel && x < RightPanel && y >= 108 && y < ToolbarTop && !(x < 404 && y < 114);
+	return x >= 16 && x < SCREEN_W - 16 && y >= 132 && y < ToolbarTop &&
+	       !(x < 360 && y < 142) && !(x >= SCREEN_W - 320 && y < 420);
 }
 
 // Buildの状態を先に確認し、さらに現在のプレイヤーのマスへの設置を止める。
@@ -186,7 +198,7 @@ bool PlayerEditor::PadTrigger(int button) const
 // カメラを回転させてもマップが大きく見切れないよう、角度に応じて最短距離を広げる。
 float PlayerEditor::MinimumCameraDistance() const
 {
-	return 7400.0f * (std::fabs(std::cos(Map::camRotY)) + std::fabs(std::sin(Map::camRotY)));
+	return 5200.0f * (std::fabs(std::cos(Map::camRotY)) + std::fabs(std::sin(Map::camRotY)));
 }
 
 // 右ドラッグで回転、ホイールで距離を変更する。UI領域での操作はカメラへ流さない。
@@ -437,7 +449,7 @@ build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase
 	if ((click && OnWorkspace(mx, my)) || Input::IsKeyTrigger(KEY_INPUT_RETURN) || PadTrigger(PAD_INPUT_1))
 		ShowResult(Place());
 	if (click && mx >= SlotLeft && mx < SlotLeft + SlotWidth * static_cast<int>(build.Definitions().size()) &&
-	    my >= ToolbarTop + 8 && my < SCREEN_H - 8 && build.Preparing())
+	    my >= ToolbarTop + 22 && my < SCREEN_H - 8 && build.Preparing())
 	{
 		// 購入欄の左端からの距離÷1枠の幅で、クリックした枠の番号を求める。選択APIを使ってそのIDへ揃える。
 		const size_t index = static_cast<size_t>((mx - SlotLeft) / SlotWidth);
@@ -446,10 +458,10 @@ build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase
 			build.Select(1);
 	}
 	// Hと回復ボタンを共通処理へ渡す。戦闘中や満タン時の拒否はBuild側のHealBaseが担当する。
-	if (Input::IsKeyTrigger(KEY_INPUT_H) || (click && mx >= 1014 && mx < 1262 && my >= 260 && my < 304))
+	if (Input::IsKeyTrigger(KEY_INPUT_H) || (click && mx >= 970 && mx < 1262 && my >= 418 && my < 458))
 		ShowResult(build.HealBase());
 	// 準備完了ボタン・Space・PADボタン7で手動開始する。すでに戦闘中なら開始処理は呼ばない。
-	const bool readyClick = click && mx >= 1014 && mx < 1262 && my >= 320 && my < 364;
+	const bool readyClick = click && mx >= 970 && mx < 1262 && my >= 468 && my < 526;
 	if ((placementOnly || waveData.phases.empty()) && (Input::IsKeyTrigger(KEY_INPUT_ESCAPE) || readyClick ||
 	                      Input::IsKeyTrigger(KEY_INPUT_SPACE) || PadTrigger(PAD_INPUT_7)))
 		exitRequested = true;
@@ -505,6 +517,7 @@ build.SetPreparing(placementOnly || waveData.phases.empty() || waveManager.Phase
 // HP・所持通貨・フェーズ・購入欄を描く。プレイヤーHPは未実装のため仮の100/100表示。
 void PlayerEditor::InitializeBattlePlayer(Player& battlePlayer) const
 {
+    battlePlayer.SetMaxHp(playerMaxHp);
     battlePlayer.Init(VGet(Map::CellToWorldCenter(respawnX), Map::currentLayer * BLOCK_SIZE,
                            Map::CellToWorldCenter(respawnZ)), Map::currentLayer);
 }
@@ -564,8 +577,39 @@ void PlayerEditor::SyncPlacedObjectsToGameMap() const
 	}
 }
 
+std::vector<VECTOR> PlayerEditor::MiniMapObjectPositions() const
+{
+    std::vector<VECTOR> positions;
+    positions.reserve(build.Objects().size());
+    for (const auto& object : build.Objects())
+        positions.push_back(VGet(Map::CellToWorldCenter(object.x), Map::currentLayer * BLOCK_SIZE,
+                                 Map::CellToWorldCenter(object.y)));
+    return positions;
+}
+
+void PlayerEditor::DrawPreparationPreview() const
+{
+    if (!build.Preparing() || placementOnly || waveData.phases.empty())
+        return;
+    const int wave = waveManager.Wave();
+    EnemyPreview().Draw(waveData, wave, Map::currentLayer, build.BaseX(), build.BaseY());
+    const auto routes = wavePlayback.PreviewRoutes(waveData, wave, Map::currentLayer,
+                                                    build.BaseX(), build.BaseY(), build);
+    const int oldLighting = GetLightEnable();
+    SetUseLighting(FALSE);
+    SetLightEnable(FALSE);
+    for (const auto& route : routes)
+    {
+        for (size_t i = 1; i < route.size(); ++i)
+            DrawLine3D(route[i - 1], route[i], GetColor(255, 136, 65));
+    }
+    SetLightEnable(oldLighting);
+    SetUseLighting(TRUE);
+}
+
 void PlayerEditor::DrawBattleObjects() const
 {
+	arenaDraw.DrawBase(build.BaseX(), build.BaseY(), Map::currentLayer);
     wavePlayback.Draw(Map::currentLayer);
     DrawTurrets();
     DrawPlacedObjectHPBars();
@@ -573,80 +617,129 @@ void PlayerEditor::DrawBattleObjects() const
 
 void PlayerEditor::DrawOverlay() const
 {
-	const auto background = GetColor(18, 26, 23), panel = GetColor(26, 36, 46);
-	const auto text = GetColor(237, 242, 246), gold = GetColor(255, 213, 80);
-	// マップの外側にUI用の背景を描く。入力判定の領域と同じ寸法を使い、見た目と操作範囲を揃える。
-	DrawBox(0, 0, SCREEN_W, TopBar + 2, background, TRUE);
-	DrawBox(0, TopBar, LeftPanel + 1, SCREEN_H, background, TRUE);
-	DrawBox(RightPanel - 1, TopBar, SCREEN_W, SCREEN_H, background, TRUE);
-	DrawBox(0, ToolbarTop, SCREEN_W, SCREEN_H, GetColor(21, 29, 36), TRUE);
-	DrawBox(24, 24, 404, 114, panel, TRUE);
-	SetFontSize(18);
-	DrawString(40, 40, "\u30d7\u30ec\u30a4\u30e4\u30fcHP", text);
-	DrawBox(176, 40, 288, 58, GetColor(71, 169, 228), TRUE);
-	DrawFormatString(302, 40, text, "%d/%d", player.GetHp(), player.GetMaxHp());
-	DrawString(40, 78, "\u62e0\u70b9HP", text);
-	DrawBox(176, 78, 288, 96, GetColor(65, 75, 83), TRUE);
-	// 拠点HPの割合を112pxのバーの長さへ直す。先に灰色の背景を描いて、減った部分を見せる。
-	DrawBox(176, 78, 176 + 112 * build.BaseHP() / build.BaseMaxHP(), 96, GetColor(87, 205, 126), TRUE);
-	DrawFormatString(302, 78, text, "%d/%d", build.BaseHP(), build.BaseMaxHP());
-	DrawBox(1014, 24, 1262, 164, panel, TRUE);
-	SetFontSize(24);
-	DrawFormatString(1034, 40, text, "WAVE  %d", waveManager.Wave());
-	DrawCircle(1048, 88, 13, gold, TRUE);
-	SetFontSize(20);
-	DrawString(1072, 78, "\u901a\u8ca8", text);
-	DrawFormatString(1160, 78, gold, "%d", build.Money());
-	// 表示の優先順はクリア→拠点破壊→準備／戦闘。表示文字列は描画だけで、状態を切り替えない。
-	const bool noWaveData = waveData.phases.empty();
-	const char* phase = (placementOnly || noWaveData) ? "\u914d\u7f6e\u30d5\u30a7\u30fc\u30ba" : (waveManager.Phase() == WavePhase::Completed
-	                        ? "CLEAR"
-	                        : (build.BaseHP() == 0 ? "GAME OVER"
-	                                               : (build.Preparing() ? "\u6e96\u5099\u30d5\u30a7\u30fc\u30ba"
-	                                                                    : "\u6226\u95d8\u30d5\u30a7\u30fc\u30ba")));
-	DrawBox(1028, 118, 1248, 150, build.Preparing() ? GetColor(28, 107, 163) : GetColor(161, 49, 53), TRUE);
-	DrawString(1044, 124, phase, text);
+	const int panel = GetColor(24, 33, 44);
+	const int text = GetColor(237, 242, 246);
+	const int muted = GetColor(157, 174, 190);
+	const int gold = GetColor(255, 213, 80);
+	const int border = GetColor(94, 117, 137);
+	const int left = 24;
+	const int right = SCREEN_W - 24;
+
+	// Keep the map visible and group status into small floating panels.
+	SetDrawBlendMode(DX_BLENDMODE_ALPHA, 225);
+	DrawBox(left, 24, 340, 126, panel, TRUE);
+	DrawBox(left, 24, 340, 126, border, FALSE);
+	DrawBox(SCREEN_W - 310, 24, right, 176, panel, TRUE);
+	DrawBox(SCREEN_W - 310, 24, right, 176, border, FALSE);
+	DrawBox(SCREEN_W - 310, 190, right, 398, panel, TRUE);
+	DrawBox(SCREEN_W - 310, 190, right, 398, border, FALSE);
+	DrawBox(0, ToolbarTop, SCREEN_W, SCREEN_H, GetColor(16, 23, 31), TRUE);
+	SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+
+	SetFontSize(16);
+	DrawString(40, 34, "\u30d7\u30ec\u30a4\u30e4\u30fc", muted);
+	DrawString(40, 58, "HP", text);
+	DrawBox(92, 59, 310, 75, GetColor(49, 60, 72), TRUE);
+	DrawBox(94, 61, 94 + 214 * player.GetHp() / (std::max)(1, player.GetMaxHp()), 73,
+	        GetColor(66, 166, 222), TRUE);
+	DrawFormatString(238, 40, text, "%s", player.GetJob() == JobType::Mage ? "MAGE" : "WARRIOR");
+	DrawString(40, 88, "\u62e0\u70b9", text);
+	DrawBox(92, 89, 310, 105, GetColor(49, 60, 72), TRUE);
+	DrawBox(94, 91, 94 + 214 * build.BaseHP() / (std::max)(1, build.BaseMaxHP()), 103,
+	        GetColor(83, 202, 126), TRUE);
+	DrawFormatString(222, 84, text, "%d / %d", build.BaseHP(), build.BaseMaxHP());
+
+	const int wave = waveManager.Wave();
+	DrawString(SCREEN_W - 292, 34, "\u6b21\u306e\u30a6\u30a7\u30fc\u30d6", gold);
+	DrawFormatString(SCREEN_W - 292, 58, text, "WAVE %d", wave);
+	int uniqueKinds = 0;
+	std::array<int, 3> shownEnemyIds = {-1, -1, -1};
+	for (const auto& spawn : waveData.spawns)
+	{
+		if (spawn.wave != wave)
+			continue;
+		bool alreadyShown = false;
+		for (int id : shownEnemyIds)
+			if (id == spawn.enemyId) alreadyShown = true;
+		if (!alreadyShown && uniqueKinds < static_cast<int>(shownEnemyIds.size()))
+			shownEnemyIds[uniqueKinds++] = spawn.enemyId;
+	}
+	int enemyTextY = 84;
+	for (int i = 0; i < uniqueKinds; ++i)
+	{
+		const auto* enemy = waveData.FindEnemy(shownEnemyIds[i]);
+		if (enemy)
+		{
+			DrawString(SCREEN_W - 292, enemyTextY, enemy->name.c_str(), text);
+			enemyTextY += 20;
+		}
+	}
 	if (build.Preparing() && waveManager.Timed())
 	{
-		// 小数の残り秒はceilで切り上げる。まだ時間が残っているのに00:00と表示するのを避ける。
 		const int seconds = static_cast<int>(std::ceil(waveManager.Remaining()));
-		DrawFormatString(1030, 184, text, "%02d:%02d", seconds / 60, seconds % 60);
+		DrawFormatString(SCREEN_W - 150, 146, gold, "%02d:%02d", seconds / 60, seconds % 60);
 	}
-	else if (waveManager.Phase() == WavePhase::Battle)
-		DrawFormatString(1030, 184, text, "ENEMIES %d / %d", wavePlayback.RemainingEnemies(), wavePlayback.TotalEnemies());
-	DrawBox(1014, 260, 1262, 304, GetColor(49, 88, 67), TRUE);
-	DrawFormatString(1030, 272, text, "\u62e0\u70b9\u56de\u5fa9  %d", build.HealCost());
-	DrawBox(1014, 320, 1262, 364, build.Preparing() ? GetColor(37, 115, 165) : panel, TRUE);
-	DrawString(1030, 332, (placementOnly || noWaveData) ? "\u914d\u7f6e\u3092\u7d42\u4e86" : (build.Preparing() ? "\u6e96\u5099\u5b8c\u4e86" : phase), text);
-	SetFontSize(16);
+	DrawFormatString(SCREEN_W - 292, 146, muted, "\u6240\u6301\u901a\u8ca8 %d", build.Money());
+
 	const auto* selected = build.Selected();
-	// 登録順に購入枠を並べる。選択中IDと一致する枠だけ黄色の線を重ねる。
+	DrawString(SCREEN_W - 292, 204, "\u9078\u629e\u4e2d", muted);
+	if (selected)
+	{
+		DrawString(SCREEN_W - 292, 230, selected->name.c_str(), gold);
+		DrawFormatString(SCREEN_W - 292, 260, text, "\u4fa1\u683c  %d", selected->cost);
+		DrawFormatString(SCREEN_W - 292, 284, text, "\u8010\u4e45  %d", selected->hp);
+		if (selected->kind == PlaceableKind::Turret)
+			DrawFormatString(SCREEN_W - 292, 308, text, "\u653b\u6483\u529b  %d", selected->damage);
+		else
+			DrawString(SCREEN_W - 292, 308, "\u9632\u885b\u58c1", text);
+		DrawString(SCREEN_W - 292, 348, "\u30de\u30c3\u30d7\u3092\u30af\u30ea\u30c3\u30af\u3057\u3066\u914d\u7f6e", muted);
+		DrawString(SCREEN_W - 292, 370, "WASD: \u79fb\u52d5  R: \u56de\u8ee2", muted);
+	}
+
+	const auto drawButton = [&](int y1, int y2, const char* label, int fill)
+	{
+		SetDrawBlendMode(DX_BLENDMODE_ALPHA, 235);
+		DrawBox(SCREEN_W - 310, y1, right, y2, fill, TRUE);
+		SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+		DrawBox(SCREEN_W - 310, y1, right, y2, border, FALSE);
+		DrawString(SCREEN_W - 292, y1 + 10, label, text);
+	};
+	drawButton(418, 458, "H  \u62e0\u70b9\u3092\u56de\u5fa9", GetColor(49, 88, 67));
+	drawButton(468, 526, placementOnly ? "\u914d\u7f6e\u3092\u7d42\u4e86" : "\u6e96\u5099\u5b8c\u4e86  [SPACE]",
+	           build.Preparing() ? GetColor(37, 115, 165) : GetColor(73, 82, 94));
+
+	SetFontSize(14);
+	DrawString(SlotLeft, ToolbarTop + 4, "\u8a2d\u7f6e\u7269  /  \u9078\u629e", muted);
+	DrawString(24, ToolbarTop + 38, "WASD  \u30de\u30b9\u79fb\u52d5", muted);
+	DrawString(24, ToolbarTop + 66, "Enter  \u914d\u7f6e", muted);
+	DrawString(24, ToolbarTop + 94, "R  \u56de\u8ee2", muted);
 	for (size_t index = 0; index < build.Definitions().size(); ++index)
 	{
 		const auto& definition = build.Definitions()[index];
 		const int x = SlotLeft + static_cast<int>(index) * SlotWidth;
-		DrawBox(x, ToolbarTop + 8, x + SlotWidth - 8, SCREEN_H - 8, panel, TRUE);
-		if (selected && selected->id == definition.id)
-			DrawBox(x, ToolbarTop + 8, x + SlotWidth - 8, SCREEN_H - 8, gold, FALSE);
-		// タレットは手描きの仮アイコン、壁はモデルCSVの画像を使う。画像ハンドルが無効なら画像は描かない。
+		const int cardRight = x + SlotWidth - 8;
+		SetDrawBlendMode(DX_BLENDMODE_ALPHA, 235);
+		DrawBox(x, ToolbarTop + 22, cardRight, SCREEN_H - 8, panel, TRUE);
+		SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+		DrawBox(x, ToolbarTop + 22, cardRight, SCREEN_H - 8,
+		        selected && selected->id == definition.id ? gold : border, FALSE);
 		if (definition.kind == PlaceableKind::Turret)
-			objectDraw.DrawTurretIcon(x + 43, ToolbarTop + 18, 44);
+			objectDraw.DrawTurretIcon(x + 45, ToolbarTop + 28, 38);
 		else if (definition.modelId >= 0 && definition.modelId < MODEL_MAX && Map::paletteTex[definition.modelId] >= 0)
-			DrawExtendGraph(x + 43, ToolbarTop + 18, x + 87, ToolbarTop + 62, Map::paletteTex[definition.modelId],
-			                TRUE);
-		DrawString(x + 12, ToolbarTop + 72, definition.name.c_str(), text);
-		DrawFormatString(x + 12, ToolbarTop + 94, gold, "%d", definition.cost);
+			DrawExtendGraph(x + 45, ToolbarTop + 28, x + 83, ToolbarTop + 66, Map::paletteTex[definition.modelId], TRUE);
+		DrawString(x + 10, ToolbarTop + 70, definition.name.c_str(), text);
+		DrawFormatString(x + 10, ToolbarTop + 94, gold, "%d G", definition.cost);
 	}
 	if (warningTime > 0)
 	{
-		SetFontSize(18);
-		DrawBox(418, 550, 778, 582, panel, TRUE);
-		DrawString(432, 558, warningText.c_str(), GetColor(255, 128, 128));
+		SetDrawBlendMode(DX_BLENDMODE_ALPHA, 235);
+		DrawBox(410, ToolbarTop - 40, 790, ToolbarTop - 8, panel, TRUE);
+		SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
+		DrawString(424, ToolbarTop - 34, warningText.c_str(), GetColor(255, 145, 145));
 	}
 	SetFontSize(20);
 }
 
-// 購入済みのタレットと、選択中の仮置きタレットを描く。設置可能かどうかはBuildに問い合わせる。
 void PlayerEditor::DrawPlacedObjectHPBars() const
 {
 	const VECTOR cameraPosition = GetCameraPosition();
@@ -738,6 +831,7 @@ void PlayerEditor::Draw()
 	Map::Draw();
 	Map::selectedModel = previousMapSelection;
 	arenaDraw.Draw(build.BaseX(), build.BaseY(), Map::currentLayer);
+	DrawPreparationPreview();
 	// 仮の固定モデルを外し、コピーした元Playerの描画に一本化する。
 	player.Draw();
 	if (!placementOnly && waveManager.Phase() == WavePhase::Battle)
@@ -1000,7 +1094,7 @@ void PlayerEditor::UpdateEnemyDataEditor()
         return;
     }
     if (Input::IsKeyTrigger(KEY_INPUT_ESCAPE) || Input::IsKeyTrigger(KEY_INPUT_F2)) { enemyDataEditorOpen = false; return; }
-    if (Input::IsKeyTrigger(KEY_INPUT_TAB)) { enemyDataTable = (enemyDataTable + 1) % 3; enemyDataRow = enemyDataField = 0; }
+    if (Input::IsKeyTrigger(KEY_INPUT_TAB)) { enemyDataTable = (enemyDataTable + 1) % 4; enemyDataRow = enemyDataField = 0; }
 
     const int mx = Input::GetMouseX(), my = Input::GetMouseY();
     const bool click = Input::IsMouseTrigger(MOUSE_INPUT_LEFT);
@@ -1018,10 +1112,11 @@ void PlayerEditor::UpdateEnemyDataEditor()
         for (int i = 0; i < static_cast<int>(waveData.spawns.size()); ++i)
             if (waveData.spawns[i].wave == enemySpawnWaveFilter) spawnRows.push_back(i);
     int rows = enemyDataTable == 0 ? static_cast<int>(waveData.enemies.size()) :
-               enemyDataTable == 1 ? static_cast<int>(waveData.phases.size()) : static_cast<int>(spawnRows.size());
+               enemyDataTable == 1 ? static_cast<int>(waveData.phases.size()) :
+               enemyDataTable == 2 ? static_cast<int>(spawnRows.size()) : 1;
     if (rows == 0) enemyDataRow = 0;
     else enemyDataRow = (std::min)(enemyDataRow, rows - 1);
-    const int fields = enemyDataTable == 0 ? 8 : enemyDataTable == 1 ? 3 : 7;
+    const int fields = enemyDataTable == 0 ? 8 : enemyDataTable == 1 ? 3 : enemyDataTable == 2 ? 8 : 1;
     bool add = Input::IsKeyTrigger(KEY_INPUT_N), remove = Input::IsKeyTrigger(KEY_INPUT_DELETE), save = Input::IsKeyTrigger(KEY_INPUT_F5);
     bool place = false;
     int change = Input::IsKeyTrigger(KEY_INPUT_K) ? 1 : Input::IsKeyTrigger(KEY_INPUT_J) ? -1 : 0;
@@ -1033,7 +1128,7 @@ void PlayerEditor::UpdateEnemyDataEditor()
         {
             const int first = (std::max)(0, enemyDataRow - 10);
             const int clickedRow = first + (my - 178) / 25;
-            if (clickedRow < rows) { enemyDataRow = clickedRow; enemyDataField = (std::min)(fields - 1, (mx - 110) / (enemyDataTable == 0 ? 120 : enemyDataTable == 1 ? 330 : 148)); editName = enemyDataTable == 0 && enemyDataField == 7; toggleAuto = enemyDataTable == 1 && enemyDataField == 2; }
+            if (clickedRow < rows) { enemyDataRow = clickedRow; enemyDataField = enemyDataTable == 3 ? 0 : (std::min)(fields - 1, (mx - 110) / (enemyDataTable == 0 ? 120 : enemyDataTable == 1 ? 330 : enemyDataTable == 2 ? 130 : 148)); editName = enemyDataTable == 0 && enemyDataField == 7; toggleAuto = enemyDataTable == 1 && enemyDataField == 2; }
         }
         if (my >= 610 && my < 640)
         {
@@ -1064,10 +1159,10 @@ void PlayerEditor::UpdateEnemyDataEditor()
     {
         if (enemyDataTable == 0) { EnemyDefinition v; v.id = waveData.enemies.empty() ? 0 : waveData.enemies.back().id + 1; v.name = "\u65b0\u3057\u3044\u6575"; waveData.enemies.push_back(v); rows = static_cast<int>(waveData.enemies.size()); }
         else if (enemyDataTable == 1) { PhaseDefinition v; v.wave = waveData.phases.empty() ? 1 : waveData.phases.back().wave + 1; waveData.phases.push_back(v); rows = static_cast<int>(waveData.phases.size()); }
-        else { EnemySpawn v; v.wave = enemySpawnWaveFilter; v.enemyId = waveData.enemies.empty() ? 0 : waveData.enemies.front().id; waveData.spawns.push_back(v); spawnRows.push_back(static_cast<int>(waveData.spawns.size()) - 1); rows = static_cast<int>(spawnRows.size()); }
+        else if (enemyDataTable == 2) { EnemySpawn v; v.wave = enemySpawnWaveFilter; v.enemyId = waveData.enemies.empty() ? 0 : waveData.enemies.front().id; waveData.spawns.push_back(v); spawnRows.push_back(static_cast<int>(waveData.spawns.size()) - 1); rows = static_cast<int>(spawnRows.size()); }
         enemyDataRow = rows - 1;
     }
-    if (remove && ((enemyDataTable == 2 && rows > 0) || rows > 1))
+    if (remove && enemyDataTable != 3 && ((enemyDataTable == 2 && rows > 0) || rows > 1))
     {
         if (enemyDataTable == 0) waveData.enemies.erase(waveData.enemies.begin() + enemyDataRow);
         else if (enemyDataTable == 1) waveData.phases.erase(waveData.phases.begin() + enemyDataRow);
@@ -1097,16 +1192,31 @@ void PlayerEditor::UpdateEnemyDataEditor()
             if (enemyDataField == 1) v.prepareSeconds = (std::max)(0, (std::min)(3600, v.prepareSeconds + d * 10));
             if (enemyDataField == 2) v.autoStart = !v.autoStart;
         }
-        else if (selectedSpawnIndex >= 0)
+        else if (enemyDataTable == 2 && selectedSpawnIndex >= 0)
         {
             auto& v = waveData.spawns[selectedSpawnIndex];
-            switch (enemyDataField) { case 0: v.wave = (std::max)(1, v.wave + d); break; case 1: v.enemyId = (std::max)(0, v.enemyId + d); break; case 2: v.layer = (std::max)(0, (std::min)(7, v.layer + d)); break; case 3: v.x = (std::max)(0, (std::min)(19, v.x + d)); break; case 4: v.z = (std::max)(0, (std::min)(19, v.z + d)); break; case 5: v.count = (std::max)(1, (std::min)(1000, v.count + d)); break; case 6: v.interval = (std::max)(0.0f, v.interval + d * 0.25f); break; }
+            switch (enemyDataField) { case 0: v.wave = (std::max)(1, v.wave + d); break; case 1: v.enemyId = (std::max)(0, v.enemyId + d); break; case 2: v.layer = (std::max)(0, (std::min)(7, v.layer + d)); break; case 3: v.x = (std::max)(0, (std::min)(19, v.x + d)); break; case 4: v.z = (std::max)(0, (std::min)(19, v.z + d)); break; case 5: v.count = (std::max)(1, (std::min)(1000, v.count + d)); break; case 6: v.interval = (std::max)(0.25f, v.interval + d * 0.25f); break; case 7: v.startDelay = (std::max)(0.0f, (std::min)(3600.0f, v.startDelay + d * 0.25f)); break; }
+        }
+        else if (enemyDataTable == 3)
+        {
+            playerMaxHp = (std::max)(1, (std::min)(1000000, playerMaxHp + d * 100));
+            player.SetMaxHp(playerMaxHp);
         }
     }
     if (save)
     {
         std::string error;
-        if (waveData.Save(waveDataDirectory, error)) { waveManager.Initialize(waveData); enemyDataEditorMessage = "CSV\u3092\u4fdd\u5b58\u3057\u307e\u3057\u305f"; }
+        if (waveData.Save(waveDataDirectory, error))
+        {
+            waveManager.Initialize(waveData);
+            std::ofstream settings(waveDataDirectory / "player_settings.csv", std::ios::trunc);
+            if (settings)
+            {
+                settings << "max_hp\n" << playerMaxHp << "\n";
+                enemyDataEditorMessage = "CSV\u3068\u30d7\u30ec\u30a4\u30e4\u30fcHP\u3092\u4fdd\u5b58\u3057\u307e\u3057\u305f";
+            }
+            else enemyDataEditorMessage = "\u30d7\u30ec\u30a4\u30e4\u30fc\u8a2d\u5b9a\u3092\u4fdd\u5b58\u3067\u304d\u307e\u305b\u3093";
+        }
         else enemyDataEditorMessage = error;
     }
 }
@@ -1115,7 +1225,7 @@ void PlayerEditor::DrawEnemyDataEditor() const
 {
     const int bg = GetColor(18, 24, 32), row = GetColor(35, 45, 57), sel = GetColor(74, 91, 111), accent = GetColor(255, 216, 92), fg = GetColor(238, 242, 246), muted = GetColor(165, 176, 190);
     SetDrawBlendMode(DX_BLENDMODE_ALPHA, 255); DrawBox(80, 42, 1200, 678, bg, TRUE); SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0); DrawBox(80, 42, 1200, 678, accent, FALSE);
-    SetFontSize(24); DrawFormatString(110, 62, accent, "\u958b\u767a\u7528CSV\u7de8\u96c6  |  %s", enemyDataTable == 0 ? "\u6575\u7a2e\u985e" : enemyDataTable == 1 ? "\u30a6\u30a7\u30fc\u30d6" : "\u6575\u914d\u7f6e");
+    SetFontSize(24); DrawFormatString(110, 62, accent, "\u958b\u767a\u7528CSV\u7de8\u96c6  |  %s", enemyDataTable == 0 ? "\u6575\u7a2e\u985e" : enemyDataTable == 1 ? "\u30a6\u30a7\u30fc\u30d6" : enemyDataTable == 2 ? "\u6575\u914d\u7f6e" : "\u30d7\u30ec\u30a4\u30e4\u30fc");
     if (enemyDataTable == 2)
     {
         SetFontSize(18);
@@ -1124,20 +1234,21 @@ void PlayerEditor::DrawEnemyDataEditor() const
         DrawFormatString(980, 67, accent, "%d", enemySpawnWaveFilter);
         DrawBox(1040, 60, 1085, 94, row, TRUE); DrawBox(1040, 60, 1085, 94, accent, FALSE); DrawString(1056, 66, "+", fg);
     }
-    SetFontSize(16); DrawString(110, 104, "\u884c\u30fb\u9805\u76ee\u3092\u30af\u30ea\u30c3\u30af  |  Tab: \u8868\u3092\u5207\u66ff  |  J/K\u30fb\u00b1: \u5024\u3092\u5909\u66f4", muted);
+    SetFontSize(16); DrawString(110, 104, enemyDataTable == 3 ? "\u884c\u30fb\u9805\u76ee\u3092\u30af\u30ea\u30c3\u30af  |  Tab: \u8868\u3092\u5207\u66ff  |  J/K\u30fb\u00b1: HP\u3092\u0031\u0030\u0030\u305a\u3064\u5909\u66f4" : "\u884c\u30fb\u9805\u76ee\u3092\u30af\u30ea\u30c3\u30af  |  Tab: \u8868\u3092\u5207\u66ff  |  J/K\u30fb\u00b1: \u5024\u3092\u5909\u66f4", muted);
     DrawString(110, 128, "N: \u8ffd\u52a0  Delete: \u524a\u9664  Enter: \u540d\u524d\u7de8\u96c6  F5: CSV\u4fdd\u5b58  Esc: \u9589\u3058\u308b", muted);
     const char* enemyHeaders[] = {"\u6575ID", "\u30e2\u30c7\u30eb", "HP", "\u653b\u6483\u529b", "\u901f\u5ea6", "\u5831\u916c", "\u500d\u7387", "\u540d\u524d"};
     const char* phaseHeaders[] = {"\u30a6\u30a7\u30fc\u30d6", "\u6e96\u5099\u79d2", "\u81ea\u52d5\u958b\u59cb"};
-    const char* spawnHeaders[] = {"\u30a6\u30a7\u30fc\u30d6", "\u6575ID", "\u968e\u5c64", "X", "Z", "\u51fa\u73fe\u6570", "\u9593\u9694"};
+    const char* spawnHeaders[] = {"\u30a6\u30a7\u30fc\u30d6", "\u6575ID", "\u968e\u5c64", "X", "Z", "\u51fa\u73fe\u6570", "\u9593\u9694\u79d2", "\u958b\u59cb\u9045\u5ef6\u79d2"};
+    const char* playerHeaders[] = {"\u6700\u5927HP"};
     std::vector<int> spawnRows;
     if (enemyDataTable == 2)
         for (int i = 0; i < static_cast<int>(waveData.spawns.size()); ++i)
             if (waveData.spawns[i].wave == enemySpawnWaveFilter) spawnRows.push_back(i);
-    const int count = enemyDataTable == 0 ? (int)waveData.enemies.size() : enemyDataTable == 1 ? (int)waveData.phases.size() : (int)spawnRows.size();
-    const int fields = enemyDataTable == 0 ? 8 : enemyDataTable == 1 ? 3 : 7;
-    const char** headers = enemyDataTable == 0 ? enemyHeaders : enemyDataTable == 1 ? phaseHeaders : spawnHeaders;
+    const int count = enemyDataTable == 0 ? (int)waveData.enemies.size() : enemyDataTable == 1 ? (int)waveData.phases.size() : enemyDataTable == 2 ? (int)spawnRows.size() : 1;
+    const int fields = enemyDataTable == 0 ? 8 : enemyDataTable == 1 ? 3 : enemyDataTable == 2 ? 8 : 1;
+    const char** headers = enemyDataTable == 0 ? enemyHeaders : enemyDataTable == 1 ? phaseHeaders : enemyDataTable == 2 ? spawnHeaders : playerHeaders;
     int headerX = 118;
-    for (int f = 0; f < fields; ++f) { DrawString(headerX, 154, headers[f], accent); headerX += enemyDataTable == 0 ? 120 : fields == 3 ? 330 : 148; }
+    for (int f = 0; f < fields; ++f) { DrawString(headerX, 154, headers[f], accent); headerX += enemyDataTable == 0 ? 120 : fields == 3 ? 330 : enemyDataTable == 2 ? 130 : 148; }
     const int first = (std::max)(0, enemyDataRow - 10);
     for (int i = first; i < (std::min)(count, first + 17); ++i)
     {
@@ -1166,7 +1277,7 @@ void PlayerEditor::DrawEnemyDataEditor() const
                 if (f == 1) DrawFormatString(x, y + 2, color, "%d", v.prepareSeconds);
                 if (f == 2) DrawFormatString(x, y + 2, color, "%s", v.autoStart ? "\u30aa\u30f3" : "\u30aa\u30d5");
             }
-            else
+            else if (enemyDataTable == 2)
             {
                 const auto& v = waveData.spawns[dataIndex];
                 if (f == 0) DrawFormatString(x, y + 2, color, "%d", v.wave);
@@ -1176,14 +1287,16 @@ void PlayerEditor::DrawEnemyDataEditor() const
                 if (f == 4) DrawFormatString(x, y + 2, color, "%d", v.z);
                 if (f == 5) DrawFormatString(x, y + 2, color, "%d", v.count);
                 if (f == 6) DrawFormatString(x, y + 2, color, "%.2f", v.interval);
+                if (f == 7) DrawFormatString(x, y + 2, color, "%.2f", v.startDelay);
             }
-            x += enemyDataTable == 0 ? 120 : fields == 3 ? 330 : 148;
+            else if (f == 0) DrawFormatString(x, y + 2, color, "%d", playerMaxHp);
+            x += enemyDataTable == 0 ? 120 : fields == 3 ? 330 : enemyDataTable == 2 ? 130 : 330;
         }
-        DrawFormatString(1090, y + 2, muted, "#%d", dataIndex);
+        if (enemyDataTable != 2 && enemyDataTable != 3) DrawFormatString(1090, y + 2, muted, "#%d", dataIndex);
     }
     if (enemyDataTable == 2 && count == 0) DrawString(118, 188, "\u3053\u306e\u30a6\u30a7\u30fc\u30d6\u306b\u306f\u6575\u914d\u7f6e\u304c\u3042\u308a\u307e\u305b\u3093", muted);
-    DrawBox(110, 610, 220, 638, row, TRUE); DrawBox(110, 610, 220, 638, accent, FALSE); DrawString(135, 616, "\u8ffd\u52a0", fg);
-    DrawBox(230, 610, 340, 638, row, TRUE); DrawBox(230, 610, 340, 638, accent, FALSE); DrawString(252, 616, "\u524a\u9664", fg);
+    if (enemyDataTable != 3) { DrawBox(110, 610, 220, 638, row, TRUE); DrawBox(110, 610, 220, 638, accent, FALSE); DrawString(135, 616, "\u8ffd\u52a0", fg);
+    DrawBox(230, 610, 340, 638, row, TRUE); DrawBox(230, 610, 340, 638, accent, FALSE); DrawString(252, 616, "\u524a\u9664", fg); }
     if (enemyDataTable == 2) { DrawBox(560, 610, 700, 638, row, TRUE); DrawBox(560, 610, 700, 638, accent, FALSE); DrawString(574, 616, "\u30de\u30c3\u30d7\u306b\u914d\u7f6e", fg); }
     DrawBox(730, 610, 810, 638, row, TRUE); DrawBox(730, 610, 810, 638, accent, FALSE); DrawString(762, 616, "-", fg);
     DrawBox(820, 610, 900, 638, row, TRUE); DrawBox(820, 610, 900, 638, accent, FALSE); DrawString(852, 616, "+", fg);

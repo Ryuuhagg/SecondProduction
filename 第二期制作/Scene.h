@@ -7,6 +7,7 @@
 #include"Timer.h"
 #include <functional>
 #include <memory>
+#include <vector>
 class SceneManager;
 class Player;
 
@@ -16,12 +17,18 @@ struct WaveBattleCallbacks
     std::function<void(Player&)> respawnPlayer;
     std::function<int(float, Player&)> update; // Hit stop in milliseconds.
     std::function<void()> drawObjects;
+    std::function<std::vector<VECTOR>()> enemyPositions;
+    std::function<std::vector<VECTOR>()> objectPositions;
+    std::function<int()> money;
     std::function<void()> drawEnemyCollision;
     std::function<bool()> finished;
     std::function<bool()> gameOver;
+    std::function<bool()> cleared;
     std::function<int()> waveNumber;
     std::function<int()> enemiesRemaining;
     std::function<int()> totalEnemies;
+    std::function<int()> remainingEnemyHP;
+    std::function<int()> totalEnemyHP;
     std::function<int()> baseHP;
     std::function<int()> baseMaxHP;
     std::function<void(SceneManager&)> returnToPreparation;
@@ -109,6 +116,7 @@ class Game :public Scene {
 	int wavePreviousFrame = 0;
 	float waveRespawnTimer = 0.0f;
 	bool waveGameOver = false;
+	bool waveGameClear = false;
 	bool isPause;
 	bool goTitle;
 	bool confirmSaveOnTitle;

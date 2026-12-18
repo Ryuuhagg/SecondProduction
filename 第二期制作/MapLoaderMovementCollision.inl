@@ -1178,6 +1178,14 @@ static bool CanPlayerMoveHorizontally(int mapY, float worldX, float worldZ, floa
 
     return true;
 }
+
+bool CanEnemyMoveWorldPosition(int layer, float worldX, float worldZ, float radius, float currentY)
+{
+    if (layer < 0 || layer >= BLOCK_NUM_Y)
+        return false;
+    return CanPlayerMoveHorizontally(layer, worldX, worldZ, radius, currentY);
+}
+
 VECTOR ResolvePlayerMapCollisionForPlayer(VECTOR currentPos, VECTOR nextPos, float radius, float jumpY, int currentLayer)
 {
     float layerBaseY = currentLayer * BLOCK_SIZE;

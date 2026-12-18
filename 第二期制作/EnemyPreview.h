@@ -7,5 +7,5 @@
 class EnemyPreview
 {
 public:
-	void Draw(const WaveData& settings, int wave, int layer) const;
+	void Draw(const WaveData& settings, int wave, int layer, int goalX, int goalZ) const;
 };

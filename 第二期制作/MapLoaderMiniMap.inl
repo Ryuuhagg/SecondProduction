@@ -12,20 +12,11 @@ static bool MiniMapHasLocalWallEdge(int z, int x, int edge)
            (GameCollisionEdgeMap[0][z][x] & GetCollisionEdgeBit(rot)) != 0;
 }
 
-static void RevealMiniMapAroundPlayer(VECTOR playerPos)
+static void RevealMiniMapAroundPlayer(VECTOR)
 {
-    const int cellX = WorldToCell(playerPos.x);
-    const int cellZ = WorldToCell(playerPos.z);
-    for (int dz = -1; dz <= 1; ++dz)
-    {
-        for (int dx = -1; dx <= 1; ++dx)
-        {
-            const int x = cellX + dx;
-            const int z = cellZ + dz;
-            if (IsMapPosValid(0, z, x))
-                GameMiniMapVisited[0][z][x] = true;
-        }
-    }
+    for (int z = 0; z < BLOCK_NUM_Z; ++z)
+        for (int x = 0; x < BLOCK_NUM_X; ++x)
+            GameMiniMapVisited[0][z][x] = true;
 }
 
 static int MiniMapToScreenInt(float value)
@@ -43,9 +34,10 @@ static int MiniMapPosY(int mapY, float cellSize, float cellZ)
     return mapY + MiniMapToScreenInt((BLOCK_NUM_Z - cellZ) * cellSize);
 }
 
-void DrawMiniMap(VECTOR playerPos)
+void DrawMiniMap(VECTOR playerPos, const std::vector<VECTOR>& enemyPositions,
+                 const std::vector<VECTOR>& objectPositions)
 {
-    const int mapSize = 180;
+    const int mapSize = 240;
     const int margin = 20;
     const int mapX = SCREEN_W - mapSize - margin;
     const int mapY = margin;
@@ -59,6 +51,7 @@ void DrawMiniMap(VECTOR playerPos)
     DrawBox(mapX - 6, mapY - 6, mapX + mapSize + 6, mapY + mapSize + 28, GetColor(0, 0, 0), TRUE);
     SetDrawBlendMode(DX_BLENDMODE_NOBLEND, 0);
     DrawBox(mapX, mapY, mapX + mapSize, mapY + mapSize, GetColor(8, 12, 18), TRUE);
+    DrawString(mapX + 8, mapY + mapSize + 5, "MINIMAP", GetColor(210, 220, 230));
 
     for (int z = 0; z < BLOCK_NUM_Z; ++z)
     {
@@ -115,6 +108,38 @@ void DrawMiniMap(VECTOR playerPos)
     DrawCircle(playerX, playerY, 6, GetColor(80, 230, 255), TRUE);
     DrawCircle(playerX, playerY, 6, GetColor(255, 255, 255), FALSE);
 
+    const auto drawEntityMarker = [&](const VECTOR& position, int color, int radius, bool square)
+    {
+        if (static_cast<int>(position.y / BLOCK_SIZE) != 0)
+            return;
+        const float cellX = position.x / BLOCK_SIZE;
+        const float cellZ = position.z / BLOCK_SIZE;
+        if (cellX < 0.0f || cellX >= BLOCK_NUM_X || cellZ < 0.0f || cellZ >= BLOCK_NUM_Z)
+            return;
+        const int cx = MiniMapPosX(mapX, cellSize, cellX);
+        const int cy = MiniMapPosY(mapY, cellSize, cellZ);
+        if (square)
+        {
+            DrawBox(cx - radius, cy - radius, cx + radius + 1, cy + radius + 1, color, TRUE);
+            DrawBox(cx - radius, cy - radius, cx + radius + 1, cy + radius + 1, GetColor(255, 255, 255), FALSE);
+        }
+        else
+        {
+            DrawCircle(cx, cy, radius, color, TRUE);
+            DrawCircle(cx, cy, radius, GetColor(255, 255, 255), FALSE);
+        }
+    };
+    for (const auto& position : objectPositions)
+        drawEntityMarker(position, GetColor(255, 195, 70), 4, true);
+    for (const auto& position : enemyPositions)
+        drawEntityMarker(position, GetColor(255, 65, 70), 5, false);
+
     SetUseZBuffer3D(TRUE);
     SetWriteZBuffer3D(TRUE);
+}
+
+void DrawMiniMap(VECTOR playerPos)
+{
+    const std::vector<VECTOR> noMarkers;
+    DrawMiniMap(playerPos, noMarkers, noMarkers);
 }

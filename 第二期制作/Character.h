@@ -52,6 +52,11 @@ public:
         return m_maxHp;
     }
 
+    void SetMaxHp(int maxHp) {
+        m_maxHp = maxHp > 0 ? maxHp : 1;
+        m_hp = m_maxHp;
+    }
+
     VECTOR GetPosition() const {
         return pos;
     }
